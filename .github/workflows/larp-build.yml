@@ -121,8 +121,56 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: RustCordSetup-windows-x86_64
-          path: dist/*.exe
+          path: |
+            dist/*.exe
+            dist/*.exe.sha256
           if-no-files-found: error
 
       - name: Test
         run: cargo test --locked --workspace
+
+  # Put the installer where a link to it means something. An Actions artifact is
+  # only reachable by someone signed into GitHub with access to this repository,
+  # and its file is served from Azure blob storage, so it is not a link you can
+  # hand to anyone. A release asset is: it downloads anonymously from
+  # github.com, and it stays until the next push replaces it.
+  publish:
+    needs: windows
+    # Never from a pull request: a PR's build must not publish anything.
+    if: github.event_name != 'pull_request'
+    runs-on: windows-2025
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: RustCordSetup-windows-x86_64
+          path: dist
+
+      - name: Publish it
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="larp-windows-latest"
+          title="Larp fork — Windows installer (latest build)"
+          notes=docs/larp-release-notes.md
+          if ! gh release view "$tag" >/dev/null 2>&1; then
+            gh release create "$tag" --prerelease --title "$title" --notes-file "$notes" --target "$GITHUB_SHA"
+          else
+            gh release edit "$tag" --title "$title" --notes-file "$notes"
+          fi
+          # Replace the previous build's files rather than stacking 24 MB every push.
+          for old in $(gh release view "$tag" --json assets --jq '.assets[].name'); do
+            gh release delete-asset "$tag" "$old" --yes
+          done
+          for f in dist/*; do
+            gh release upload "$tag" "$f"
+            echo "attached: $f ($(wc -c <"$f") bytes)"
+          done
+          echo "url: $(gh release view "$tag" --json htmlUrl --jq .htmlUrl)"
