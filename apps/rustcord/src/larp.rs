@@ -219,6 +219,14 @@ pub struct Larp {
     pub ui_new_icon: String,
     #[serde(skip, default)]
     pub ui_ack: bool,
+    /// The accent colour box's own text, and which account it belongs to. Kept
+    /// here because the editor rebuilds its copy of the account each frame: a
+    /// box that re-derived its text from `accent` emptied itself on every
+    /// keystroke, since `#586` is not a colour yet.
+    #[serde(skip, default)]
+    pub ui_hex: String,
+    #[serde(skip, default)]
+    pub ui_hex_key: Option<String>,
     /// The Terms of Service notice is on screen.
     #[serde(skip, default)]
     pub notice_open: bool,

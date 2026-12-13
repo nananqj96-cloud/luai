@@ -244,13 +244,20 @@ impl RustCord {
         ui.add_space(20.0);
         row_text(ui, t, "Accent colour", "Discord's own profile colour, as #rrggbb.", ui.available_width(), false);
         ui.add_space(6.0);
+        // Half-typed is not a colour yet, so the box keeps its own text rather
+        // than reading it back from `accent` every frame.
+        if self.larp.ui_hex_key.as_deref() != Some(key.as_str()) {
+            self.larp.ui_hex_key = Some(key.clone());
+            self.larp.ui_hex = account.accent.map(|c| format!("#{c:06x}")).unwrap_or_default();
+        }
+        let mut hex = self.larp.ui_hex.clone();
         ui.horizontal(|ui| {
-            let mut hex = account.accent.map(|c| format!("#{c:06x}")).unwrap_or_default();
             let w = 120.0;
             Frame::none().fill(Color32::from_black_alpha(31)).stroke(Stroke::new(1.0_f32, overlay(0.2))).rounding(8.0).inner_margin(Margin::symmetric(10.0, 8.0)).show(ui, |ui| {
                 ui.set_width(w);
                 if ui.add(TextEdit::singleline(&mut hex).hint_text("#5865f2").frame(false).char_limit(7).desired_width(w - 20.0)).changed() {
                     account.accent = parse_hex(&hex);
+                    self.larp.ui_hex = hex.clone();
                 }
             });
             if let Some(c) = account.accent {
