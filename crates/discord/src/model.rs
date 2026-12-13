@@ -813,6 +813,12 @@ impl User {
 
     pub fn avatar_url(&self, size: u32) -> Option<String> {
         self.avatar.as_ref().map(|hash| {
+            // A full link is used as it is. Discord sends hashes here, so this
+            // only ever matches a picture this program was given instead (a
+            // larp account's, see `LarpAccount::avatar_link`).
+            if hash.starts_with("https://") || hash.starts_with("http://") {
+                return hash.clone();
+            }
             format!(
                 "https://cdn.discordapp.com/avatars/{}/{}.png?size={}",
                 self.id, hash, size

@@ -684,7 +684,9 @@ impl RustCord {
     // ---- Active Now -----------------------------------------------------------
 
     fn active_now_cards(&self) -> (Vec<VoiceCard>, Vec<GameCard>) {
-        let friends: Vec<Id> = self.store.relationships.values().filter(|r| r.kind == 1).map(|r| r.id).collect();
+        // A larp account has no friends of its own: the list is empty, as for an
+        // account that has none, and switching back brings them all back.
+        let friends: Vec<Id> = if self.larp_on() { Vec::new() } else { self.store.relationships.values().filter(|r| r.kind == 1).map(|r| r.id).collect() };
         let mut voice: Vec<VoiceCard> = self
             .store
             .voice

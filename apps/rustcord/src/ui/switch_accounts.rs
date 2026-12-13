@@ -55,7 +55,11 @@ pub fn listed_accounts(app: &RustCord) -> Vec<Account> {
         app.store.me.as_ref().map(|me| vec![Account { id: me.id, username: me.username.clone(), global_name: me.global_name.clone(), avatar: me.avatar.clone() }]).unwrap_or_default()
     };
     for (i, a) in app.larp.accounts.iter().enumerate() {
-        list.push(Account { id: crate::larp::larp_id(i), username: a.shown().to_string(), global_name: a.nitro.then(|| a.shown().to_string()), avatar: a.avatar_link().map(str::to_string) });
+        // No picture of its own: Discord's blurple default (index 0), asked for
+        // through the persona rather than left to the reserved id, which hashed
+        // out yellow here and red in the bottom-left panel.
+        let blurple = a.user(crate::larp::larp_id(i)).avatar_or_default(64);
+        list.push(Account { id: crate::larp::larp_id(i), username: a.shown().to_string(), global_name: a.nitro.then(|| a.shown().to_string()), avatar: a.avatar_link().map(str::to_string).or(Some(blurple)) });
     }
     list
 }

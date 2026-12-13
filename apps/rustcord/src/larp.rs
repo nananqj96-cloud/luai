@@ -168,7 +168,9 @@ impl LarpAccount {
             id,
             username: if self.username.trim().is_empty() { "larp".to_string() } else { self.username.clone() },
             global_name: (!self.display.trim().is_empty()).then(|| self.display.clone()),
-            avatar: None,
+            // Its own picture when it has one that is a link; a picked file is
+            // base64, which only ui::larp's painter can draw.
+            avatar: self.avatar_link().map(str::to_string),
             // Discord picks its default avatar from the legacy discriminator
             // (`d % 5`), and index 0 is its blurple one. A larp account has no
             // picture by design, so it asks for that one rather than leaving it
@@ -448,6 +450,12 @@ impl Larp {
     pub fn dress(&self, me: &mut Option<User>) {
         if let Some(u) = me.as_mut() {
             self.apply_look(u);
+            if self.active_account().is_some() {
+                // Re-asserted every frame: READY writes the real user back, and
+                // its snowflake would otherwise decide the default avatar again.
+                u.avatar = None;
+                u.discriminator = Some("5".to_string());
+            }
         }
     }
 
@@ -554,6 +562,13 @@ impl Larp {
             // A picked file isn't a URL, so the picture the app draws comes
             // from ui::larp's own avatar painter, not from this field.
             me.avatar = None;
+            // Discord picks the default avatar from the legacy discriminator
+            // (`d % 5`), and index 0 is its blurple one. The id stays the real
+            // one — unread counts and every store lookup need it — so without
+            // this the switcher and the bottom-left panel hashed a colour out
+            // of that snowflake and came up red or yellow while the profile
+            // card, which asks the persona, stayed blurple.
+            me.discriminator = Some("5".to_string());
             me.bio = (!account.bio.trim().is_empty()).then(|| account.bio.clone());
             me.banner = account.banner_link().map(str::to_string);
             me.accent_color = account.accent;

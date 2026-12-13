@@ -741,15 +741,19 @@ impl RustCord {
         let bf_inline = !bf_column || self.rencord.enabled(rencord::plugins::better_folders::ID).is_some_and(|p| rencord::plugins::better_folders::keeps_icons(&p.settings));
 
         // Layout: folders from settings-proto if RustCord has them, else READY order.
-        let mut layout: Vec<(Option<u64>, Option<String>, Option<u32>, Vec<Id>)> = self
+        // Wearing a larp account: those servers belong to the account you're
+        // really logged in as, so the rail shows none of them. The home and
+        // add-server buttons stay, which is what an account with no servers has.
+        let wearing = self.larp_on();
+        let mut layout: Vec<(Option<u64>, Option<String>, Option<u32>, Vec<Id>)> = if wearing { Vec::new() } else { self
             .store
             .folders
             .iter()
             .map(|f| (f.id, f.name.clone(), f.color, f.guild_ids.iter().copied().filter(|g| self.store.guilds.contains_key(g)).collect::<Vec<Id>>()))
             .filter(|l| !l.3.is_empty())
-            .collect();
+            .collect() };
         let placed: std::collections::HashSet<Id> = layout.iter().flat_map(|l| l.3.iter().copied()).collect();
-        let loose: Vec<_> = self.store.guild_order.iter().copied().filter(|g| !placed.contains(g)).collect();
+        let loose: Vec<_> = if wearing { Vec::new() } else { self.store.guild_order.iter().copied().filter(|g| !placed.contains(g)).collect() };
         // Newly joined servers (not in any folder yet) go on top, like Discord.
         let mut rows: Vec<_> = loose.into_iter().map(|g| (None, None, None, vec![g])).collect();
         rows.append(&mut layout);
