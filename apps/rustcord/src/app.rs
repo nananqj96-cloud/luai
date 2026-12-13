@@ -3583,14 +3583,17 @@ impl RustCord {
         // nothing of it is sent to Discord. `them` answers on its own schedule
         // below (canned lines, or the model).
         if self.fake.is_fake(channel) {
-            if let Some(f) = self.fake.get_mut(self.fake_slot_of(channel)) {
+            let slot = self.fake_slot_of(channel);
+            let now = chrono::Utc::now().to_rfc3339();
+            if let Some(f) = self.fake.get_mut(slot) {
                 let turn = f.log.len() as u64;
-                f.log.push(crate::fake::FakeMsg { turn, them: false, text: out.content.clone(), at: chrono::Utc::now().to_rfc3339() });
-                f.log.push(crate::fake::FakeMsg { turn: turn + 1, them: true, text: String::new(), at: chrono::Utc::now().to_rfc3339() });
-                f.log.last_mut().map(|m| m.turn = turn + 1);
-                self.fake.save();
-                self.answer_fake(channel);
+                f.log.push(crate::fake::FakeMsg { turn, them: false, text: out.content.clone(), at: now.clone() });
+                f.log.push(crate::fake::FakeMsg { turn: turn + 1, them: true, text: String::new(), at: now });
             }
+            // Written to fake.json first, so an answer that is on its way to a
+            // provider is already in the transcript when it comes back.
+            self.fake.save();
+            self.answer_fake(channel);
             return;
         }
         self.backend.send(Command::Send(out));
