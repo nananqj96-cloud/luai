@@ -97,6 +97,18 @@ impl Provider {
 
     /// The chat endpoint. xKiro, OpenRouter and Custom all take OpenAI's body;
     /// Gemini takes Google's, with the model named in the path.
+    /// Where the plan's own answer is (xKiro: `GET /v1/usage`, which says what the
+    /// key may call). Not every provider has one; without it the tier is said by
+    /// hand in the picker, which then stays on the free models until you say
+    /// otherwise.
+    pub fn usage_url(self, base: &str) -> Option<String> {
+        match self {
+            Provider::Xkiro => Some("https://api.xkiro.com/v1/usage".to_string()),
+            Provider::Custom => (!base.trim().is_empty()).then(|| format!("{}/usage", base.trim_end_matches('/'))),
+            _ => None,
+        }
+    }
+
     pub fn chat_url(self, base: &str, model: &str) -> Option<String> {
         match self {
             Provider::Xkiro => Some("https://api.xkiro.com/v1/chat/completions".into()),

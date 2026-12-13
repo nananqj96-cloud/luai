@@ -446,7 +446,29 @@ impl RustCord {
         let tag = "ai:models".to_string();
         self.api_results.remove(&tag);
         self.api_pending.insert(tag.clone());
-        self.backend.send(crate::backend::Command::External { tag, method: reqwest::Method::GET, url, headers, body: None });
+        self.backend.send(crate::backend::Command::External { tag, method: reqwest::Method::GET, url, headers: headers.clone(), body: None });
+        // The plan's answer goes with it, so the model list can be filtered to what
+        // this key may actually call without asking twice.
+        if let Some(u) = p.usage_url(&base) {
+            let tag = "ai:usage".to_string();
+            self.api_results.remove(&tag);
+            self.api_pending.insert(tag.clone());
+            self.backend.send(crate::backend::Command::External { tag, method: reqwest::Method::GET, url: u, headers, body: None });
+        }
+    }
+
+    /// What the plan covers. Read generously on purpose: a name that says the
+    /// account pays is enough, and nothing at all leaves it on the free models.
+    pub(crate) fn collect_usage(&mut self) {
+        let Some(res) = self.api_take("ai:usage") else { return };
+        self.api_pending.remove("ai:usage");
+        let Ok(v) = res else { return };
+        let body = v.get("body").cloned().unwrap_or(serde_json::Value::Null);
+        let paid = looks_paid(&body);
+        if paid != self.fake.paid {
+            self.fake.paid = paid;
+            self.fake.save();
+        }
     }
 
     pub(crate) fn collect_models(&mut self) {
@@ -574,6 +596,7 @@ impl RustCord {
     /// when nothing else asks for them.
     pub(crate) fn fake_tick(&mut self) {
         self.collect_models();
+        self.collect_usage();
         self.collect_ai_chats();
         self.collect_ai();
         self.collect_fake_fetch();
@@ -589,6 +612,30 @@ fn line(ui: &mut Ui, t: &Theme, label: &str, text: &mut String, hint: &str, limi
         ui.add(TextEdit::singleline(text).hint_text(hint).frame(false).char_limit(limit).desired_width(w - 20.0));
     });
     ui.add_space(10.0);
+}
+
+/// Whether a plan answer says the account pays. Any string under a plan-ish key
+/// that names a paid tier counts, and so does a wallet with money in it; an answer
+/// that says "free", or one that doesn't say, leaves it false.
+fn looks_paid(v: &serde_json::Value) -> bool {
+    const TIERS: [&str; 8] = ["premium", "pro", "paid", "plus", "ultra", "max", "enterprise", "unlimited"];
+    fn walk(key: &str, v: &serde_json::Value) -> bool {
+        let k = key.to_lowercase();
+        match v {
+            serde_json::Value::String(s) => {
+                let s = s.to_lowercase();
+                (k.contains("plan") || k.contains("tier") || k.contains("type") || k.contains("name") || k.contains("subscription"))
+                    && TIERS.iter().any(|t| s.contains(t))
+            }
+            serde_json::Value::Number(n) => {
+                (k.contains("balance") || k.contains("credit") || k.contains("wallet") || k.contains("deposit") || k.contains("credits")) && n.as_f64().unwrap_or(0.0) > 0.0
+            }
+            serde_json::Value::Array(a) => a.iter().any(|x| walk(key, x)),
+            serde_json::Value::Object(m) => m.iter().any(|(k, x)| walk(k, x)),
+            _ => false,
+        }
+    }
+    walk("", v)
 }
 
 /// Digits out of a pasted ID, an `@mention`, or a profile link.
