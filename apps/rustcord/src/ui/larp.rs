@@ -118,7 +118,7 @@ impl RustCord {
             ui.add_space(6.0);
             ui.horizontal(|ui| {
                 for choice in [10u32, 100, 500, 1000] {
-                    if ui.select_label(n.upload_mb == choice, format!("{choice} MB")).clicked() {
+                    if ui.selectable_label(n.upload_mb == choice, format!("{choice} MB")).clicked() {
                         n.upload_mb = choice;
                     }
                 }
@@ -209,7 +209,7 @@ impl RustCord {
                 let user = account.user(crate::larp::larp_id(index));
                 super::paint_avatar(ui, rect, Some(user.avatar_or_default(128)), user.display_name());
             }
-            ui.allocate_rect(rect, Sense::empty());
+            ui.allocate_rect(rect, Sense::hover());
             ui.add_space(16.0);
             ui.vertical(|ui| {
                 ui.set_width((ui.available_width() - 16.0).max(200.0));
@@ -327,7 +327,7 @@ impl RustCord {
             let user = a.user(crate::larp::larp_id(index));
             super::paint_avatar(ui, av, Some(user.avatar_or_default(64)), user.display_name());
         }
-        ui.painter().text(pos2(av.right() + 12.0, rect.center().y - 8.0), Align2::LEFT_CENTER, RichText::new(a.shown()).font(medium(15.0)).color(t.header_primary), medium(15.0), t.header_primary);
+        ui.painter().text(pos2(av.right() + 12.0, rect.center().y - 8.0), Align2::LEFT_CENTER, a.shown(), medium(15.0), t.header_primary);
         let under = format!("@{} · {} badge{}", a.username, a.badges.len(), if a.badges.len() == 1 { "" } else { "s" });
         ui.painter().text(pos2(av.right() + 12.0, rect.center().y + 9.0), Align2::LEFT_CENTER, under, FontId::proportional(12.0), t.text_muted);
         if wearing {
@@ -384,8 +384,7 @@ impl RustCord {
         let mut accept = false;
         let mut decline = false;
         let mut tick = self.larp.ui_ack;
-        egui::Window::new("larp-notice")
-            .title(RichText::new("Before you use these").font(medium(16.0)))
+        egui::Window::new(RichText::new("Before you use these").font(medium(16.0)))
             .anchor(Align2::CENTER_CENTER, vec2(0.0, 0.0))
             .resizable(false)
             .collapsible(false)
@@ -446,7 +445,7 @@ fn badge_grid(ui: &mut Ui, t: &Theme, catalog: &[BadgeInfo], worn: &mut Vec<Forg
     ui.label(RichText::new(format!("{} badges · {} worn", shown.len(), worn.len())).size(13.0).color(t.text_muted));
     ui.add_space(8.0);
     let wide = (ui.available_width() - 12.0).max(240.0) / 2.0;
-    let draw = |ui: &mut Ui| {
+    let mut draw = |ui: &mut Ui| {
         for pair in shown.chunks(2) {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 12.0;
@@ -494,7 +493,7 @@ fn badge_card(ui: &mut Ui, t: &Theme, b: &BadgeInfo, wide: f32, worn: &mut Vec<F
                     ui.painter().text(rect.center(), Align2::CENTER_CENTER, icon::BADGE, icon_font(28.0), t.text_muted);
                 }
             }
-            ui.allocate_rect(rect, Sense::empty());
+            ui.allocate_rect(rect, Sense::hover());
             ui.add_space(10.0);
             ui.vertical(|ui| {
                 ui.set_width((wide - box_w - 62.0).max(60.0));

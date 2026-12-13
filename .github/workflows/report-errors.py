@@ -75,7 +75,10 @@ def main(paths):
             continue
         seen.add(key)
         label = f"[{code}] " if code else ""
-        print(f"::error file={f},line={ln},col={col}::{esc(label + text)[:500]}")
+        # The location goes in the body as well as in the fields: GitHub maps an
+        # annotation's path against the diff, and a file that isn't in it lands
+        # the annotation on the workflow instead.
+        print(f"::error file={f},line={ln},col={col}::{esc(f'{f}:{ln}:{col}: {label}{text}')[:500]}")
         shown += 1
 
     left = len(errors) - shown

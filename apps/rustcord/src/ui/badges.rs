@@ -118,6 +118,7 @@ impl BadgeInfo {
             rarity: 0,
             icon: art.clone(),
             big_icon: art,
+            big_icon_animated: None,
             earnable: false,
             owned: true,
             hidden: false,
