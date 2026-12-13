@@ -208,7 +208,7 @@ jobs:
         run: |
           set -euo pipefail
           tag="larp-windows-latest"
-          title="Larp fork — Windows installer (latest build)"
+          title="Discord Rohie — Windows installer (latest build)"
           notes=docs/larp-release-notes.md
           if ! gh release view "$tag" >/dev/null 2>&1; then
             gh release create "$tag" --prerelease --title "$title" --notes-file "$notes" --target "$GITHUB_SHA"

@@ -1,6 +1,6 @@
-# Larp fork — Windows installer
+# Discord Rohie — Windows installer
 
-A build of this fork of [RustCord](https://github.com/VRonGitHub/RustCord), produced by
+A build of this fork of [RustCord](https://github.com/VRonGitHub/RustCord), calling itself **Discord Rohie**, produced by
 `.github/workflows/larp-build.yml` on GitHub's Windows runners and replaced on every push.
 
 **Unofficial, and not made or endorsed by Discord.** Third-party clients are against Discord's
