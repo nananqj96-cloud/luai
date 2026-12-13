@@ -23,9 +23,10 @@ pub struct Feature {
     pub where_to: &'static str,
 }
 
-pub const FEATURES: [Feature; 10] = [
+pub const FEATURES: [Feature; 11] = [
     Feature { key: "sparkles", title: "Cursor sparkles", desc: "The pointer drags a trail of stars and glints behind it, each one shrinking as it fades.", where_to: "Move the mouse, slowly, then fast." },
     Feature { key: "glow", title: "Cursor light", desc: "A soft coloured light rides under the pointer and follows it everywhere.", where_to: "Look at what's under your cursor." },
+    Feature { key: "snow", title: "Snowing", desc: "Snow falls from the top of the window to the bottom, each flake drifting and spinning as it goes, and it piles up along the bottom edge.", where_to: "Look up. It keeps falling." },
     Feature { key: "rain", title: "Emoji rain", desc: "Emoji fall the height of the window, each drifting sideways as it goes.", where_to: "Watch the middle of the screen." },
     Feature { key: "confetti", title: "Confetti on send", desc: "A throw of paper every time you send a message: it flies up, catches weight and tumbles out.", where_to: "Say something in any chat." },
     Feature { key: "stars", title: "Shooting stars", desc: "Every second or so a streak crosses the window and fades behind it.", where_to: "Wait, and look up." },
@@ -48,10 +49,13 @@ struct P {
     size: f32,
     spin: f32,
     heavy: bool,
+    /// A snowflake: sideways sway, and it settles along the bottom edge.
+    snow: bool,
 }
 
 const SPARKS: [&str; 6] = ["✨", "⭐", "💫", "🌟", "✦", "🫧"];
 const RAIN: [&str; 12] = ["✨", "🌈", "⭐", "💫", "🎉", "🔥", "🌟", "💜", "🫧", "🎈", "🍩", "🦄"];
+const SNOW: [&str; 4] = ["❄", "❅", "❆", "•"];
 
 #[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct Fun {
@@ -161,6 +165,7 @@ impl Fun {
                 size: 7.0 + rand_f32() * 11.0,
                 spin: rand_f32() * 6.0,
                 heavy: true,
+                snow: false,
             });
         }
     }
@@ -194,6 +199,7 @@ impl Fun {
                             size: 8.0 + rand_f32() * 12.0,
                             spin: rand_f32() * 6.0,
                             heavy: false,
+                snow: false,
                         });
                     }
                 }
@@ -201,6 +207,26 @@ impl Fun {
             self.prev_mouse = self.mouse;
         } else {
             self.prev_mouse = None;
+        }
+        if self.on("snow") {
+            // Snow is steady, not bursty: about twenty flakes on screen at a time.
+            let have = self.parts.iter().filter(|q| q.glyph == Some("❄") || q.glyph == Some("❅") || q.glyph == Some("❆") || q.glyph == Some("•")).count();
+            while have < 46 && self.parts.len() < 260 {
+                let g = SNOW[(rand_f32() * 4.0) as usize % 4];
+                self.push(P {
+                    pos: Pos2::new(rect.left() + rand_f32() * rect.width(), rect.top() - 20.0 - rand_f32() * rect.height() * 0.4),
+                    vel: vec2((rand_f32() - 0.5) * 12.0, 26.0 + rand_f32() * 54.0),
+                    life: 6.0 + rand_f32() * 6.0,
+                    hue: 0.55 + rand_f32() * 0.1,
+                    glyph: Some(g),
+                    size: 9.0 + rand_f32() * 15.0,
+                    spin: rand_f32() * 6.28,
+                    heavy: false,
+                snow: false,
+                    snow: true,
+                });
+                break;
+            }
         }
         if self.on("rain") && self.parts.len() < 130 && rand_f32() < 0.55 {
             self.push(P {
@@ -212,6 +238,7 @@ impl Fun {
                 size: 14.0 + rand_f32() * 16.0,
                 spin: rand_f32() * 6.28,
                 heavy: false,
+                snow: false,
             });
         }
         if self.burst > 0 {
@@ -235,6 +262,12 @@ impl Fun {
                 q.vel *= 0.995;
                 q.spin += dt * 7.0;
                 q.life -= dt * 0.55;
+            } else if q.snow {
+                // Drift sideways on a slow sine, turn as it falls, and never accelerate.
+                q.spin += dt * 1.4;
+                q.vel.x = (q.pos.y * 0.012 + q.spin).sin() * 26.0;
+                q.pos.x += q.vel.x * dt;
+                q.life -= dt * 0.05;
             } else if q.glyph.is_some() && raining && q.size > 14.0 {
                 q.vel.x += (q.pos.y * 0.02 + q.spin).sin() * 26.0 * dt;
                 q.pos.x += (q.pos.y * 0.05 + q.spin).cos() * 12.0 * dt;
@@ -246,7 +279,7 @@ impl Fun {
                 q.life -= dt * 1.5;
             }
         }
-        self.parts.retain(|q| q.life > 0.0 && q.size > 1.0 && q.pos.y < rect.bottom() + 80.0);
+        self.parts.retain(|q| q.life > 0.0 && q.size > 1.0 && q.pos.y < rect.bottom() + (if q.snow { 4.0 } else { 80.0 }));
         for s in &mut self.streaks {
             s.pos += s.vel * dt;
             s.life -= dt * 1.1;
@@ -316,7 +349,9 @@ impl Fun {
             let c = Color32::from_rgba_unmultiplied(base.r(), base.g(), base.b(), a);
             match q.glyph {
                 Some(g) => {
-                    p.text(q.pos, Align2::CENTER_CENTER, g, FontId::proportional(q.size), c);
+                    // Flakes are white-blue and slightly transparent; emoji keep their own colours.
+                    let col = if q.snow { Color32::from_rgba_unmultiplied(226, 238, 255, ((q.life.clamp(0.0, 1.0) * 210.0) as u8).max(60)) } else { c };
+                    p.text(q.pos, Align2::CENTER_CENTER, g, FontId::proportional(q.size), col);
                 }
                 None => {
                     let wide = (q.size * (0.25 + q.spin.sin().abs() * 0.75)).max(1.5);

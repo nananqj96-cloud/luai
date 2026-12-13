@@ -52,128 +52,41 @@ pub fn fake_msg_id(turn: u64) -> Id {
 }
 
 /// "Member Since" as the editor takes it: `2021-04-08`, `2021/04/08`, `8 Apr 2021`,
-/// `April 8, 2021`. None when it isn't a date, and the id stays a reserved one.
-fn since_ms(text: &str) -> Option<u64> {
+/// `April 8, 2021`, or a bare year (`1899`). None when it isn't a date.
+///
+/// Any year works, from 1 to 9999 — chrono's `NaiveDate` covers them all, and the
+/// profile card is told the date outright rather than made to read it out of an id.
+fn since_date(text: &str) -> Option<chrono::NaiveDate> {
     let t = text.trim();
     if t.is_empty() {
         return None;
     }
-    for fmt in ["%Y-%m-%d", "%Y/%m/%d", "%d/%m/%Y", "%d %b %Y", "%d %B %Y", "%b %d, %Y", "%B %d, %Y"] {
+    // A bare year is the common case: "2016" means Discord has had them since 2016.
+    if t.len() == 4 && t.chars().all(|c| c.is_ascii_digit()) {
+        let y = t.parse::<i32>().ok()?;
+        return chrono::NaiveDate::from_ymd_opt(y, 1, 1);
+    }
+    for fmt in ["%Y-%m-%d", "%Y/%m/%d", "%d/%m/%Y", "%d %b %Y", "%d %B %Y", "%b %d, %Y", "%B %d, %Y", "%d-%m-%Y", "%Y.%m.%d"] {
         if let Ok(d) = chrono::NaiveDate::parse_from_str(t, fmt) {
-            let ms = d.and_hms_opt(12, 0, 0).and_then(|dt| dt.and_utc().timestamp().checked_mul(1000)).unwrap_or(0);
-            if ms > 0 {
-                return Some(ms as u64);
-            }
+            return Some(d);
         }
     }
     None
 }
 
-/// Which service answers. Every one of them speaks OpenAI's `/chat/completions`
-/// except Gemini, which has its own shape, so both are implemented.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub enum Provider {
-    /// The default: it is the one this app's user has a key for.
-    #[default]
-    /// https://api.xkiro.com — OpenAI-compatible, plus `access_tier` on each
-    /// model, which is how a free account is kept to the models it may call.
-    Xkiro,
-    /// https://openrouter.ai/api/v1
-    OpenRouter,
-    /// https://generativelanguage.googleapis.com/v1beta
-    Gemini,
-    /// Any other OpenAI-compatible server: the base URL is typed in.
-    Custom,
+/// The same date as milliseconds since the epoch, for building a snowflake. None
+/// before Discord's own epoch, because an id cannot carry a date older than the
+/// platform — those people get their joining date from their profile instead.
+fn since_ms(text: &str) -> Option<u64> {
+    let d = since_date(text)?;
+    let secs = d.and_hms_opt(12, 0, 0)?.and_utc().timestamp();
+    u64::try_from(secs).ok().filter(|s| *s > 1_420_070_400).map(|s| s * 1000)
 }
 
-impl Provider {
-    pub const ALL: [Provider; 4] = [Provider::Xkiro, Provider::OpenRouter, Provider::Gemini, Provider::Custom];
-
-    pub fn label(self) -> &'static str {
-        match self {
-            Provider::Xkiro => "xKiro",
-            Provider::OpenRouter => "OpenRouter",
-            Provider::Gemini => "Google Gemini",
-            Provider::Custom => "Custom (OpenAI-compatible)",
-        }
-    }
-
-    /// Where the key is pasted from, said plainly in the settings row.
-    pub fn key_hint(self) -> &'static str {
-        match self {
-            Provider::Xkiro => "xkiro.com → Dashboard → API keys",
-            Provider::OpenRouter => "openrouter.ai → Keys",
-            Provider::Gemini => "aistudio.google.com → API key",
-            Provider::Custom => "whatever that server calls it",
-        }
-    }
-
-    /// The catalog endpoint, as a full URL. `custom` needs a base URL first.
-    pub fn models_url(self, base: &str) -> Option<String> {
-        match self {
-            Provider::Xkiro => Some("https://api.xkiro.com/v1/models".into()),
-            Provider::OpenRouter => Some("https://openrouter.ai/api/v1/models".into()),
-            // Gemini lists its models with the key in the query, as Google's own
-            // clients do; the https-only rule still holds.
-            Provider::Gemini => Some("https://generativelanguage.googleapis.com/v1beta/models".into()),
-            Provider::Custom => https(base).map(|b| format!("{}/models", b.trim_end_matches('/'))),
-        }
-    }
-
-    /// The chat endpoint. xKiro, OpenRouter and Custom all take OpenAI's body;
-    /// Gemini takes Google's, with the model named in the path.
-    /// Where the plan's own answer is (xKiro: `GET /v1/usage`, which says what the
-    /// key may call). Not every provider has one; without it the tier is said by
-    /// hand in the picker, which then stays on the free models until you say
-    /// otherwise.
-    pub fn usage_url(self, base: &str) -> Option<String> {
-        match self {
-            Provider::Xkiro => Some("https://api.xkiro.com/v1/usage".to_string()),
-            Provider::Custom => (!base.trim().is_empty()).then(|| format!("{}/usage", base.trim_end_matches('/'))),
-            _ => None,
-        }
-    }
-
-    pub fn chat_url(self, base: &str, model: &str) -> Option<String> {
-        match self {
-            Provider::Xkiro => Some("https://api.xkiro.com/v1/chat/completions".into()),
-            Provider::OpenRouter => Some("https://openrouter.ai/api/v1/chat/completions".into()),
-            Provider::Gemini => Some(format!("https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent")),
-            Provider::Custom => https(base).map(|b| format!("{}/chat/completions", b.trim_end_matches('/'))),
-        }
-    }
-
-    /// `Authorization: Bearer` for the OpenAI-shaped ones; Gemini wants
-    /// `x-goog-api-key`, which keeps the key out of the URL and out of logs.
-    pub fn auth_header(self) -> (&'static str, &'static str) {
-        match self {
-            Provider::Gemini => ("x-goog-api-key", ""),
-            _ => ("Authorization", "Bearer "),
-        }
-    }
-
-    /// Whether a model from the catalog may be offered.
-    ///
-    /// xKiro's catalog is public and lists everything for everyone — presence in
-    /// it does not mean the account may call it. Its docs say to read
-    /// `access_tier` and filter instead of discovering a 403 per request, which is
-    /// what this does: on the Free plan only `free` models are shown, on a paid
-    /// plan `free` and `paid`, and `premium` needs a deposited balance.
-    pub fn allows(self, tier: &str, plan_is_paid: bool, plan_is_premium: bool) -> bool {
-        match tier {
-            "free" => true,
-            "paid" => plan_is_paid,
-            "premium" => plan_is_premium,
-            // A server that doesn't say: offer it, and show its error if refused.
-            _ => self != Provider::Xkiro,
-        }
-    }
-}
-
-/// Only https, as everywhere else in this app that sends a key somewhere.
-fn https(url: &str) -> Option<String> {
-    let u = url.trim();
-    (u.starts_with("https://") || u.starts_with("bytes://")).then(|| u.to_string())
+/// The date an editor should get back, however it was written.
+pub fn since_iso(text: &str) -> Option<String> {
+    let d = since_date(text)?;
+    Some(d.and_hms_opt(12, 0, 0)?.and_utc().to_rfc3339())
 }
 
 /// One fake conversation.
@@ -302,9 +215,7 @@ impl FakeDm {
                 link: None,
             })
             .collect();
-        let joined = since_ms(&self.since).and_then(|ms| {
-            chrono::DateTime::<chrono::Utc>::from_timestamp_millis(ms as i64).map(|d| d.to_rfc3339())
-        });
+        let joined = since_iso(&self.since);
         let mut meta = ProfileMeta {
             bio: (!self.bio.trim().is_empty()).then(|| self.bio.clone()),
             pronouns: (!self.pronouns.trim().is_empty()).then(|| self.pronouns.clone()),

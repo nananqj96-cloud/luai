@@ -1910,10 +1910,21 @@ impl RustCord {
             // server's icon + the date they joined it.
             if kind == CardKind::Full && guild.is_none() {
                 // Discord's full profile: a 12 px medium header, the date under it.
+                // A profile that states when it joined wins over the id, because an
+                // id can only carry a date from Discord's own epoch (2015) onwards,
+                // and a made-up person (FakeConvos) may be older than the platform.
                 ui.add_space(24.0);
                 heading(ui, t, crate::i18n::tr("Member Since"));
                 ui.add_space(8.0);
-                value(ui, t, &short_date(user.id.timestamp_ms()));
+                let stated = member
+                    .as_ref()
+                    .and_then(|m| m.joined_at.as_deref())
+                    .and_then(|j| chrono::DateTime::parse_from_rfc3339(j).ok());
+                let since = match stated {
+                    Some(d) => crate::dates::cached(d.timestamp(), crate::dates::Shown::Format(crate::dates::Format::ShortMonthDate)),
+                    None => short_date(user.id.timestamp_ms()),
+                };
+                value(ui, t, &since);
             } else if kind == CardKind::Full {
                 // In a server: Discord's logo + date, the server's icon + when they joined.
                 ui.add_space(24.0);

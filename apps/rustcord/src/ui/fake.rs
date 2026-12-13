@@ -10,7 +10,7 @@ use crate::app::RustCord;
 use crate::fake::{AiChat, FakeDm, Provider, fake_id, MAX_FAKE};
 use crate::style::{self, Theme};
 use discord::model::Id;
-use eframe::egui::{self, Align, Align2, Color32, FontId, Frame, Layout, Margin, Pos2, Rect, RichText, Rounding, ScrollArea, Sense, Stroke, TextEdit, Ui, pos2, vec2};
+use eframe::egui::{self, Align, Align2, Color32, FontId, Frame, Layout, Margin, Pos2, Rect, RichText, Rounding, ScrollArea, Sense, Stroke, TextEdit, Ui, Vec2, pos2, vec2};
 
 // ---- Settings → Larp → FakeConvos -------------------------------------------
 
@@ -73,40 +73,20 @@ impl RustCord {
         ui.add(TextEdit::multiline(&mut dm.bio).desired_rows(3).desired_width(ui.available_width()).char_limit(190));
         ui.add_space(12.0);
 
-        // Badges, under the bio, as the card draws them.
-        ui.label(RichText::new("Badges").font(style::medium(14.0)).color(t.header_primary));
-        ui.label(RichText::new("Their id, a badge hash, or a whole https://cdn.discordapp.com/badge-icons/… link.").size(12.0).color(t.text_muted));
-        ui.add_space(6.0);
-        let mut drop_badge: Option<usize> = None;
-        if !dm.badges.is_empty() {
-            ui.horizontal_wrapped(|ui| {
-                for (i, b) in dm.badges.iter().enumerate() {
-                    let r = Rect::from_min_size(ui.cursor().min, vec2(26.0, 26.0));
-                    let url = if b.starts_with("http") { b.clone() } else { format!("https://cdn.discordapp.com/badge-icons/{b}.png") };
-                    let img = Rect::from_center_size(r.center(), vec2(22.0, 22.0));
-                    egui::Image::new(url.as_str()).max_size(vec2(22.0, 22.0)).rounding(4.0).paint_at(ui, img);
-                    let hit = ui.interact(r, ui.id().with(("fake-badge", i)), Sense::click()).on_hover_text("Remove this badge");
-                    if hit.clicked() {
-                        drop_badge = Some(i);
-                    }
-                    ui.advance_cursor_after_rect(r);
-                }
-            });
-            ui.add_space(6.0);
+        // Badges: the same switch-a-badge grid as your own profile, so it is a
+        // click rather than typing a hash. Discord's own list when it has been
+        // read, and the badges Discord has always served by name otherwise.
+        super::settings::heading(ui, t, "Badges");
+        super::settings::note(ui, t, "Switch on what they wear. It shows on their profile card here, and nowhere else — Discord is never told.");
+        ui.add_space(8.0);
+        let mut picked = dm.badges.clone();
+        let mut search = self.fake.ui_badge.clone();
+        if badge_switches(ui, t, &self.badge_catalog(self.store.me_id().unwrap_or_default()).unwrap_or_default(), &mut picked, &mut search) {
+            dm.badges = picked;
+            self.fake.ui_badge = search;
+        } else {
+            self.fake.ui_badge = search;
         }
-        if let Some(i) = drop_badge {
-            dm.badges.remove(i);
-        }
-        let mut badge = self.fake.ui_badge.clone();
-        ui.horizontal(|ui| {
-            let w = (ui.available_width() - 96.0).max(120.0);
-            ui.add(TextEdit::singleline(&mut badge).hint_text("e.g. staff, or a badge link").desired_width(w).char_limit(200));
-            if super::settings::secondary_button(ui, t, "Add badge").clicked() && !badge.trim().is_empty() {
-                dm.badges.push(badge.trim().to_string());
-                badge.clear();
-            }
-        });
-        self.fake.ui_badge = badge;
         ui.add_space(12.0);
 
         if let Some(v) = super::settings::toggle_row(ui, t, "Shows as online", "The green dot; off is grey, as if they were invisible.", dm.online) {
@@ -124,7 +104,7 @@ impl RustCord {
         dm.replies = lines.lines().map(str::to_string).filter(|s| !s.trim().is_empty()).collect();
         if dm.ai {
             ui.add_space(6.0);
-            ui.label(RichText::new(format!("Model: {}", if self.fake.model.trim().is_empty() { "none picked — open RustyAI and set it" } else { &self.fake.model })).size(13.0).color(t.text_muted));
+            ui.label(RichText::new(format!("Model: {}", if self.fake.model.trim().is_empty() { "none picked — open RustyAI and set it".to_string() } else { self.fake.model.clone() })).size(13.0).color(t.text_muted));
         }
 
         ui.add_space(10.0);
@@ -318,81 +298,86 @@ impl RustCord {
         let t = self.theme.clone();
         let screen = ctx.screen_rect();
 
-        // The app behind is dimmed, and the dimming swallows clicks, so nothing
+        // The app behind is dimmed, and the dimming takes the clicks, so nothing
         // under the card can be pressed. A click on it closes the page.
         let scrim = egui::Area::new(egui::Id::new("ra_scrim"))
             .order(egui::Order::Foreground)
             .fixed_pos(screen.min)
             .show(&ctx, |ui| {
-                ui.painter().rect_filled(screen, 0.0, Color32::from_rgba_unmultiplied(6, 7, 10, 172));
-                ui.allocate_rect(screen, Sense::click())
+                let (r, resp) = ui.allocate_exact_size(screen.size(), Sense::click());
+                ui.painter().rect_filled(r, 0.0, Color32::from_rgba_unmultiplied(6, 7, 10, 172));
+                resp
             })
             .inner;
 
         let w = (screen.width() * 0.74).clamp(560.0, 940.0).min(screen.width() - 32.0);
         let h = (screen.height() * 0.8).clamp(380.0, 720.0).min(screen.height() - 32.0);
-        let card = Rect::from_center_size(screen.center(), vec2(w, h));
+        let (head_h, foot_h) = (64.0, 92.0);
         let mut close = false;
 
-        egui::Area::new(egui::Id::new("rustyai_card")).order(egui::Order::Foreground).fixed_pos(card.min).show(&ctx, |ui| {
-            // A shadow, then the surface, then a hairline.
-            for i in 1..6u8 {
-                ui.painter().rect_filled(card.translate(vec2(0.0, i as f32 * 1.8)), Rounding::same(18.0), Color32::from_black_alpha((44 - i * 7).max(4)));
-            }
-            ui.painter().rect_filled(card, Rounding::same(18.0), t.bg_primary);
-            ui.painter().rect_stroke(card, Rounding::same(18.0), Stroke::new(1.0_f32, t.border_subtle));
-
-            // The card's regions, worked out by hand: panels inside a floating
-            // area fight with the panels of the app, and this is exact.
-            let head = Rect::from_min_max(card.left_top(), pos2(card.right(), card.top() + 64.0));
-            let foot = Rect::from_min_max(pos2(card.left(), card.bottom() - 92.0), card.right_bottom());
-            let body = Rect::from_min_max(head.left_bottom(), foot.left_top());
-            let dock_w = if self.fake.dock { 216.0 } else { 0.0 };
-            let set_w = if self.fake.ui_models { 288.0 } else { 0.0 };
-            let dock = Rect::from_min_max(body.left_top(), pos2(body.left() + dock_w, body.bottom()));
-            let settings = Rect::from_min_max(pos2(body.right() - set_w, body.top()), body.right_bottom());
-            let middle = Rect::from_min_max(pos2(dock.right(), body.top()), settings.left_bottom());
-            ui.painter().line_segment([head.left_bottom(), head.right_bottom()], Stroke::new(1.0_f32, t.border_subtle));
-            if dock_w > 0.0 {
-                ui.painter().line_segment([dock.right_top(), dock.right_bottom()], Stroke::new(1.0_f32, t.border_subtle));
-            }
-            if set_w > 0.0 {
-                ui.painter().line_segment([settings.left_top(), settings.left_bottom()], Stroke::new(1.0_f32, t.border_subtle));
-            }
-
-            if ui
-                .allocate_ui_at_rect(head, |ui| {
-                    Frame::none().inner_margin(Margin { top: 15.0, bottom: 0.0, left: 18.0, right: 16.0 }).show(ui, |ui| self.ai_head(ui, &t)).inner
-                })
-                .inner
-            {
-                close = true;
-            }
-            if dock_w > 0.0 {
-                ui.allocate_ui_at_rect(dock, |ui| {
-                    Frame::none().fill(t.bg_secondary).inner_margin(Margin { top: 12.0, bottom: 12.0, left: 12.0, right: 12.0 }).show(ui, |ui| self.ai_dock(ui, &t));
-                });
-            }
-            if set_w > 0.0 {
-                ui.allocate_ui_at_rect(settings, |ui| {
-                    Frame::none().fill(t.bg_secondary).inner_margin(Margin { top: 12.0, bottom: 12.0, left: 14.0, right: 14.0 }).show(ui, |ui| self.ai_settings(ui, &t));
-                });
-            }
-            ui.allocate_ui_at_rect(middle, |ui| {
-                Frame::none().inner_margin(Margin { top: 14.0, bottom: 4.0, left: 18.0, right: 18.0 }).show(ui, |ui| self.ai_bubbles(ui, &t));
+        egui::Area::new(egui::Id::new("rustyai_card"))
+            .order(egui::Order::Foreground)
+            .fixed_pos(Rect::from_center_size(screen.center(), vec2(w, h)).min)
+            .show(&ctx, |ui| {
+                // An area sizes itself to what is put in it, so it has to be told
+                // the card's size before anything is laid out inside it.
+                ui.set_width(w);
+                ui.set_height(h);
+                let card = Rect::from_min_size(ui.cursor().min, vec2(w, h));
+                for i in 1..6u8 {
+                    ui.painter().rect_filled(card.translate(vec2(0.0, i as f32 * 1.8)), Rounding::same(18.0), Color32::from_black_alpha((44 - i * 7).max(4)));
+                }
+                Frame::none()
+                    .fill(t.bg_primary)
+                    .rounding(18.0)
+                    .stroke(Stroke::new(1.0_f32, t.border_subtle))
+                    .show(ui, |ui| {
+                        ui.set_width(w);
+                        ui.set_height(h);
+                        let top = ui.cursor().min;
+                        // The card's three bands, then the middle row's columns. Each
+                        // gets a child ui at an exact rect — and its own id, because
+                        // two children of one ui without an id salt share an id, and
+                        // that is what put the bubbles and the settings column over
+                        // the DM list instead of inside the card.
+                        if band(ui, vec2(w, head_h), "head", |ui| self.ai_head(ui, &t)).0 {
+                            close = true;
+                        }
+                        let row_y = top.y + head_h;
+                        ui.painter().line_segment([pos2(top.x, row_y), pos2(top.x + w, row_y)], Stroke::new(1.0_f32, t.border_subtle));
+                        let row_h = (h - head_h - foot_h).max(120.0);
+                        let dock_w = if self.fake.dock { 216.0 } else { 0.0 };
+                        let set_w = if self.fake.ui_models { 288.0 } else { 0.0 };
+                        ui.horizontal_top(|ui| {
+                            if dock_w > 0.0 {
+                                let (_, r) = band(ui, vec2(dock_w, row_h), "dock", |ui| {
+                                    Frame::none().fill(t.bg_secondary).inner_margin(Margin::same(12.0)).show(ui, |ui| self.ai_dock(ui, &t));
+                                });
+                                ui.painter().line_segment([r.right_top(), r.right_bottom()], Stroke::new(1.0_f32, t.border_subtle));
+                            }
+                            band(ui, vec2(w - dock_w - set_w, row_h), "bubbles", |ui| {
+                                Frame::none().inner_margin(Margin { top: 14.0, bottom: 6.0, left: 18.0, right: 18.0 }).show(ui, |ui| self.ai_bubbles(ui, &t));
+                            });
+                            if set_w > 0.0 {
+                                let (_, r) = band(ui, vec2(set_w, row_h), "settings", |ui| {
+                                    Frame::none().fill(t.bg_secondary).inner_margin(Margin::same(14.0)).show(ui, |ui| self.ai_settings(ui, &t));
+                                });
+                                ui.painter().line_segment([r.left_top(), r.left_bottom()], Stroke::new(1.0_f32, t.border_subtle));
+                            }
+                        });
+                        band(ui, vec2(w, foot_h), "compose", |ui| self.ai_compose(ui, &t));
+                        let _ = top;
+                    });
+                // A reply lands on the event pump rather than on a click: ask for
+                // the next frame while one is outstanding.
+                if self.fake.busy {
+                    ctx.request_repaint();
+                }
             });
-            ui.allocate_ui_at_rect(foot, |ui| {
-                Frame::none().inner_margin(Margin { top: 6.0, bottom: 14.0, left: 18.0, right: 18.0 }).show(ui, |ui| self.ai_compose(ui, &t));
-            });
-            // A reply arrives on the event pump, not on an interaction: ask for the
-            // next frame while one is outstanding.
-            if self.fake.busy {
-                ctx.request_repaint();
-            }
-        });
 
-        let outside = ctx.input(|i| i.pointer.button_clicked(egui::PointerButton::Primary) && !card.contains(i.pointer.interact_pos().unwrap_or(Pos2::new(-1.0, -1.0))));
-        if close || (scrim.clicked() && outside) {
+        let hit = ctx.input(|i| i.pointer.button_clicked(egui::PointerButton::Primary));
+        let inside = ctx.input(|i| i.pointer.hover_pos().is_some_and(|p| Rect::from_center_size(screen.center(), vec2(w, h)).contains(p)));
+        if close || (hit && scrim.clicked() && !inside) {
             self.store_page = None;
             self.friends_open = true;
             self.requests_open = false;
@@ -802,33 +787,74 @@ impl RustCord {
 
     /// OntoDMS: the chat in the DM list as a person called RustyAI.
     fn onto_dms(&mut self) {
+        // There is always something to mount: with no chats yet, make one, which is
+        // what the button means when pressed straight after opening the page.
+        if self.fake.chats.is_empty() {
+            let id = self.fake.new_chat();
+            self.fake.active_chat = Some(id);
+        }
         let Some(id) = self.fake.active_chat.or_else(|| self.fake.chats.first().map(|c| c.id)) else { return };
-        let chat = self.fake.chats.iter().find(|c| c.id == id).cloned().unwrap_or_default();
+        let chat = self.fake.chats.iter().find(|c| c.id == id).cloned();
+        let Some(chat) = chat else { return };
+
+        // Already mounted, and still there: just go to it.
         if let Some(slot) = chat.mounted {
-            self.open_fake(slot);
-            return;
+            if self.fake.get(slot).is_some() {
+                self.open_fake(slot);
+                self.toast(crate::i18n::tr("That chat is already in your DM list."), false);
+                return;
+            }
         }
-        let mut dm = FakeDm::default();
-        dm.name = "RustyAI".into();
-        dm.username = "rustyai".into();
-        dm.bio = "A bot that lives on this PC. Your key, your model, your rules.".into();
-        dm.pronouns = "it/its".into();
-        dm.online = true;
-        dm.ai = true;
-        dm.avatar = "bytes://rustyai.png".into();
-        dm.banner = "bytes://rustyai.png".into();
-        dm.log = chat.log.clone();
-        for (n, m) in dm.log.iter_mut().enumerate() {
-            m.turn = n as u64;
-        }
-        let Some(slot) = self.fake.add(dm) else { return };
+        let log = chat.log.clone();
+
+        // Re-use a RustyAI conversation rather than piling up duplicates.
+        let existing = self.fake.list.iter().position(|f| f.ai && f.name == "RustyAI");
+        let slot = match existing {
+            Some(_) => {
+                let n = self.fake.list.iter().position(|f| f.ai && f.name == "RustyAI").unwrap_or(0);
+                let slot = self.fake.list[n].slot;
+                let mut dm = self.fake.list[n].clone();
+                for m in &log {
+                    if m.text.trim().is_empty() || dm.log.iter().any(|x| x.text == m.text && x.them == m.them) {
+                        continue;
+                    }
+                    dm.log.push(crate::fake::FakeMsg { turn: dm.log.len() as u64, them: m.them, text: m.text.clone(), at: m.at.clone() });
+                }
+                dm.online = true;
+                if let Some(cur) = self.fake.get_mut(slot) {
+                    *cur = dm;
+                }
+                slot
+            }
+            None => {
+                let mut dm = FakeDm::default();
+                dm.name = "RustyAI".into();
+                dm.username = "rustyai".into();
+                dm.bio = "A bot that lives on this PC. Your key, your model, your rules.".into();
+                dm.pronouns = "it/its".into();
+                dm.online = true;
+                dm.ai = true;
+                dm.avatar = "bytes://rustyai.png".into();
+                dm.log = log.clone();
+                for (n, m) in dm.log.iter_mut().enumerate() {
+                    m.turn = n as u64;
+                }
+                match self.fake.add(dm) {
+                    Some(slot) => slot,
+                    None => {
+                        self.toast(crate::i18n::tr("The fake conversation list is full (40)."), true);
+                        return;
+                    }
+                }
+            }
+        };
         if let Some(c) = self.fake.chats.iter_mut().find(|c| c.id == id) {
             c.mounted = Some(slot);
         }
         self.fake.save();
         self.install_fakes();
         self.open_fake(slot);
-        self.toast(crate::i18n::tr("RustyAI is in your DM list now."), false);
+        self.toast(crate::i18n::tr("RustyAI is in your DM list now — open it and keep talking."), false);
     }
 }
 
@@ -886,6 +912,109 @@ fn field(ui: &mut Ui, t: &Theme, label: &str, text: &mut String, hint: &str, lim
         });
     ui.add_space(10.0);
 }
+
+/// One rectangle of the card. Lays a child ui at an exact box taken from the
+/// parent's cursor (panels cannot be nested inside a floating area), clips it to
+/// that box so nothing can spill over the app behind, and moves the cursor on.
+/// The `salt` is what keeps two children of the same ui from sharing an id.
+fn band<R>(ui: &mut Ui, size: Vec2, salt: &str, add: impl FnOnce(&mut Ui) -> R) -> (R, Rect) {
+    let rect = Rect::from_min_size(ui.cursor().min, size);
+    let mut child = ui.new_child(egui::UiBuilder::new().id_salt(salt).max_rect(rect).layout(Layout::top_down(Align::Min)));
+    child.set_clip_rect(rect.intersect(ui.clip_rect()));
+    let inner = add(&mut child);
+    let used = child.min_rect();
+    drop(child);
+    ui.advance_cursor_after_rect(rect.union(used));
+    (inner, rect)
+}
+
+/// The badge switcher: one tile per badge, lit when worn. `worn` holds either a
+/// Discord icon link or a badge-name slug, which is what `ProfileBadge::icon_url`
+/// turns into a picture. True when anything was switched.
+fn badge_switches(ui: &mut Ui, t: &Theme, catalog: &[super::badges::BadgeInfo], worn: &mut Vec<String>, search: &mut String) -> bool {
+    let tile = 34.0;
+    let gap = 6.0;
+    let mut changed = false;
+    let w = ui.available_width();
+    let mut known: Vec<(String, String, String)> = Vec::new();
+    for b in catalog {
+        let Some(icon) = b.icon.clone().filter(|i| !i.trim().is_empty()) else { continue };
+        known.push((b.name.clone(), icon, b.description.clone()));
+    }
+    if known.is_empty() {
+        for (name, slug) in BADGE_FALLBACK {
+            known.push((name.to_string(), format!("https://cdn.discordapp.com/badge-icons/{slug}.png"), String::new()));
+        }
+    }
+    // Whatever was added by hand stays on the row, so nothing is lost.
+    for extra in worn.clone() {
+        if !known.iter().any(|(_, icon, _)| *icon == extra) && !BADGE_FALLBACK.iter().any(|(_, slug)| extra == *slug) {
+            known.push((extra.clone(), extra.clone(), String::new()));
+        }
+    }
+    let q = search.trim().to_lowercase();
+    let shown: Vec<(String, String, String)> = if q.is_empty() { known.clone() } else { known.iter().filter(|(n, _, d)| n.to_lowercase().contains(&q) || d.to_lowercase().contains(&q)).cloned().collect() };
+    if shown.is_empty() {
+        super::settings::note(ui, t, "Nothing by that name. Clear the search to see them all.");
+    }
+    let cols = ((w + gap) / (tile + gap)).floor().max(1.0) as usize;
+    let rows = shown.len().div_ceil(cols);
+    let rect = Rect::from_min_size(ui.cursor().min, vec2(w, rows as f32 * (tile + gap)));
+    let resp = ui.interact(rect, ui.id().with(("badge-sw", shown.len())), Sense::hover);
+    let mut x = rect.left();
+    let mut y = rect.top();
+    for (name, icon, desc) in shown {
+        let slug = icon.rsplit('/').next().unwrap_or(&icon).trim_end_matches(".png").to_string();
+        let on = worn.iter().any(|b| b == &icon || b == &slug || b == &name);
+        let r = Rect::from_min_size(Pos2::new(x, y), vec2(tile, tile));
+        let tip = if desc.trim().is_empty() { name.clone() } else { format!("{name} — {desc}") };
+        let hit = ui.interact(r, ui.id().with(("badge-tile", slug.clone())), Sense::click()).on_hover_text(tip).on_hover_cursor(egui::CursorIcon::PointingHand);
+        let bg = if on { mix(t.accent, t.bg_secondary, 0.72) } else if hit.hovered() { t.bg_hover } else { Color32::from_black_alpha(40) };
+        ui.painter().rect_filled(r, 9.0, bg);
+        if on {
+            ui.painter().rect_stroke(r, 9.0, Stroke::new(1.5_f32, t.accent));
+        }
+        egui::Image::new(icon.as_str()).fit_to_exact_size(vec2(22.0, 22.0)).paint_at(ui, Rect::from_center_size(r.center(), vec2(22.0, 22.0)));
+        if hit.clicked() {
+            changed = true;
+            if on {
+                worn.retain(|b| b != &icon && b != &slug && b != &name);
+            } else {
+                worn.push(if desc.is_empty() { slug } else { icon });
+            }
+        }
+        x += tile + gap;
+        if x + tile > rect.right() {
+            x = rect.left();
+            y += tile + gap;
+        }
+    }
+    // The search sits under the grid, where it reads as a filter rather than a field to fill.
+    ui.add_space(4.0);
+    ui.add(egui::TextEdit::singleline(search).hint_text("Filter badges…").desired_width((w - 8.0).max(80.0)).char_limit(40));
+    resp.changed() || changed
+}
+
+/// Badges Discord has always served under a fixed name, so the switcher works
+/// before Discord's own list has been read.
+const BADGE_FALLBACK: [(&str, &str); 16] = [
+    ("Discord Staff", "staff"),
+    ("Partner", "partner"),
+    ("Bug Hunter", "bug_hunter"),
+    ("Bug Hunter (Level 2)", "bug_hunter_level_2"),
+    ("HypeSquad Bravery", "hypesquad_bravery"),
+    ("HypeSquad Brilliance", "hypesquad_brilliance"),
+    ("HypeSquad Balance", "hypesquad_balance"),
+    ("Early Supporter", "early_supporter"),
+    ("Nitro", "premium"),
+    ("Server Booster", "booster"),
+    ("Active Developer", "active_developer"),
+    ("Verified Bot", "verified_bot"),
+    ("Verified Bot Developer", "verified_bot_developer"),
+    ("Discord Certifications", "moderator_program"),
+    ("Read Sender", "notifications"),
+    ("Achievement Maker", "quest_completed"),
+];
 
 /// A rounded button that suits a card rather than a form.
 fn pill(ui: &mut Ui, t: &Theme, label: &str) -> egui::Response {
