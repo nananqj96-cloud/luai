@@ -222,8 +222,7 @@ impl Fun {
                     size: 9.0 + rand_f32() * 15.0,
                     spin: rand_f32() * 6.28,
                     heavy: false,
-                snow: false,
-                    snow: true,
+                snow: true,
                 });
                 break;
             }
@@ -250,7 +249,7 @@ impl Fun {
             let from = Pos2::new(rect.left() + rand_f32() * rect.width() * 0.4, rect.top() + rand_f32() * rect.height() * 0.4);
             let a = 0.5 + rand_f32() * 0.5;
             let sp = 900.0 + rand_f32() * 700.0;
-            self.streaks.push(P { pos: from, vel: vec2(a.cos() * sp, a.sin() * sp * 0.45), life: 1.0, hue: rand_f32(), glyph: None, size: 3.0, spin: 0.0, heavy: false });
+            self.streaks.push(P { pos: from, vel: vec2(a.cos() * sp, a.sin() * sp * 0.45), life: 1.0, hue: rand_f32(), glyph: None, size: 3.0, spin: 0.0, heavy: false, snow: false });
         }
 
         // --- moving them -----------------------------------------------------

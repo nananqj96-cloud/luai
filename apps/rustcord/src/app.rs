@@ -4796,19 +4796,25 @@ pub struct EmbedRequest {
             self.flood.stop();
             return;
         };
+        let text = self.flood.draft.clone();
+        let stamp = chrono::Utc::now().to_rfc3339();
         for _ in 0..n {
-            let text = self.flood.draft.clone();
             let id = self.flood.take_id();
             let m = discord::model::Message {
                 id,
                 channel_id: ch,
                 author: me.clone(),
-                content: text,
-                timestamp: chrono::Utc::now().to_rfc3339(),
+                content: text.clone(),
+                timestamp: stamp.clone(),
                 ..Default::default()
             };
             self.flood.counted(ch, id.0);
-            self.store.insert_message(m);
+            // A channel that isn't loaded any more (you left it) takes nothing, and
+            // the run ends there rather than filling a list nobody is looking at.
+            if !self.store.insert_message(m) {
+                self.flood.stop();
+                break;
+            }
         }
         // The counter has to move, and nothing else is asking for a frame.
         self.ctx.request_repaint();

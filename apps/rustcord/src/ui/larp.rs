@@ -629,13 +629,11 @@ fn pick_file(title: &str) -> Option<String> {
 }
 
 /// A picture as base64, kept only when it's small enough to sit in larp.json.
+/// The bytes go through `pictures.rs`, which is also what turns them back into
+/// something egui can draw — so the same value works as an avatar, a banner, and
+/// an animated GIF banner, in every painter in the app.
 fn read_picture(path: &str) -> Option<String> {
-    let bytes = std::fs::read(path).ok()?;
-    if bytes.is_empty() || bytes.len() > 3 * 1024 * 1024 {
-        return None;
-    }
-    use base64::Engine;
-    Some(base64::engine::general_purpose::STANDARD.encode(&bytes))
+    crate::pictures::keep(std::path::Path::new(path))
 }
 
 /// Cut at `max` characters, with an ellipsis (never inside one).

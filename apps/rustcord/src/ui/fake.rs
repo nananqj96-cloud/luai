@@ -62,8 +62,8 @@ impl RustCord {
 
         line(ui, t, "Display name", &mut dm.name, "What the DM list calls them", 64);
         line(ui, t, "Username", &mut dm.username, "the handle underneath it", 32);
-        line(ui, t, "Picture", &mut dm.avatar, "https://cdn.discordapp.com/avatars/…", 400);
-        line(ui, t, "Banner", &mut dm.banner, "https://cdn.discordapp.com/banners/…", 400);
+        picture_row(ui, t, "Picture", &mut dm.avatar, false, &dm.name);
+        picture_row(ui, t, "Banner", &mut dm.banner, true, &dm.name);
         line(ui, t, "Member since", &mut dm.since, "2021-04-08, or 8 Apr 2021", 32);
         ui.label(RichText::new("Discord reads the joining date out of someone's id, so this is what their id is built from. Any date works.").size(12.0).color(t.text_muted));
         ui.add_space(12.0);
@@ -942,6 +942,57 @@ impl RustCord {
     }
 }
 
+/// A picture with two ways in: a link, or a file from this PC. A chosen file is read
+/// and kept as base64 in fake.json, and `pictures.rs` hands those bytes to egui once,
+/// so a picked PNG or a moving GIF is worn as their avatar and as their banner in the
+/// card, the member list, the DM rail and the profile — the same route a larp account
+/// uses, and nothing about it ever leaves this machine.
+fn picture_row(ui: &mut Ui, t: &Theme, label: &str, stored: &mut String, wide: bool, name: &str) {
+    ui.label(RichText::new(label).font(style::medium(14.0)).color(t.header_primary));
+    let size = if wide { vec2(128.0, 52.0) } else { vec2(52.0, 52.0) };
+    ui.horizontal(|ui| {
+        let rect = Rect::from_min_size(ui.cursor().min, size);
+        ui.allocate_ui(size, |ui| {
+            ui.interact(rect, ui.id().with(("fake-pic", label)), Sense::hover());
+            match crate::pictures::uri_of(stored) {
+                Some(uri) => {
+                    egui::Image::new(uri.as_str()).animated(true).rounding(6.0).max_size(size).paint_at(ui, rect);
+                }
+                None => super::paint_avatar(ui, rect, None, name),
+            }
+        });
+        ui.add_space(10.0);
+        ui.vertical(|ui| {
+            let w = (ui.available_width() - 12.0).max(140.0);
+            let mut text = stored.clone();
+            ui.add(TextEdit::singleline(&mut text).hint_text("a link, or Choose file below").desired_width(w).char_limit(700));
+            *stored = text;
+            ui.add_space(4.0);
+            ui.horizontal(|ui| {
+                if super::settings::secondary_button(ui, t, "Choose file…").clicked() {
+                    if let Some(kept) = pick_picture() {
+                        *stored = kept;
+                    }
+                }
+                if !stored.is_empty() && super::settings::secondary_button(ui, t, "Clear it").clicked() {
+                    stored.clear();
+                }
+            });
+        });
+    });
+    ui.add_space(12.0);
+}
+
+/// The operating system's own file box, images only. The file is read here and
+/// copied into fake.json; nothing is uploaded.
+fn pick_picture() -> Option<String> {
+    let path = crate::filepick::FileDialog::new()
+        .set_title(crate::i18n::tr("Choose a picture"))
+        .add_filter(crate::i18n::tr("Images"), &["png", "jpg", "jpeg", "gif", "webp", "apng", "bmp"])
+        .pick_file()?;
+    crate::pictures::keep(&path)
+}
+
 // ---- ClientFlood's own bits of screen ---------------------------------------
 
 impl RustCord {
@@ -1098,7 +1149,7 @@ fn badge_switches(ui: &mut Ui, t: &Theme, catalog: &[super::badges::BadgeInfo], 
     let cols = ((w + gap) / (tile + gap)).floor().max(1.0) as usize;
     let rows = shown.len().div_ceil(cols);
     let rect = Rect::from_min_size(ui.cursor().min, vec2(w, rows as f32 * (tile + gap)));
-    let resp = ui.interact(rect, ui.id().with(("badge-sw", shown.len())), Sense::hover);
+    let resp = ui.interact(rect, ui.id().with(("badge-sw", shown.len())), Sense::hover());
     let mut x = rect.left();
     let mut y = rect.top();
     for (name, icon, desc) in shown {

@@ -74,7 +74,7 @@ pub fn uri_of(stored: &str) -> Option<String> {
         return None;
     }
     let ctx = CTX.get()?;
-    ctx.include_bytes(address.clone(), std::sync::Arc::new(bytes));
+    ctx.include_bytes(address.clone(), bytes);
     seen.insert(address.clone());
     Some(address)
 }
