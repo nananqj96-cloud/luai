@@ -159,8 +159,18 @@ mod setup {
     const FINISH: i32 = 102;
     const CLOSE: i32 = 103;
     const LAUNCH: i32 = 104;
+    const ACK: i32 = 105;
+
+    /// What Discord's own rules say about a client that isn't theirs, said
+    /// before the files go on the PC rather than buried in a README. Nothing
+    /// in RustCord can agree to this for you: the installer stops unless the
+    /// button is pressed, and a script that runs it silently gets the same
+    /// words in its log (see `main`).
+    pub const TOS: &str = "RustCord is not Discord's client.\n\nUsing a program that isn't Discord's to reach Discord is against Discord's Terms of Service, and Discord can disable an account for it.\n\nThis build also adds BadgeForge, LocalNitro and Account Larp under Settings -> Larp. All three are client-side only: they change what RustCord draws on this PC, and nothing about them is sent to Discord or seen by anybody else.\n\nInstall and use it at your own risk.";
 
     enum Stage {
+        /// The Terms of Service notice, before anything else is asked.
+        Notice,
         Asking,
         Installing(Arc<Job>),
         Done,
@@ -180,6 +190,13 @@ mod setup {
     }
 
     impl Wizard {
+        /// The first page the installer shows.
+        fn notice(&self) -> Page {
+            Page::new(Icon::Warning, format!("{APP} and Discord's Terms of Service"), TOS.to_string())
+                .button(ACK, "I understand — install")
+                .button(CANCEL, "Cancel")
+        }
+
         fn asking(&self) -> Page {
             let mb = self.payload.size().div_ceil(1024 * 1024);
             let folder = format!("Folder: {}", self.dir.display());
@@ -219,6 +236,12 @@ mod setup {
     impl Handler for Wizard {
         fn clicked(&mut self, ui: &Ui, button: i32) -> bool {
             match (&self.stage, button) {
+                // Read, agreed to: on to where it goes.
+                (Stage::Notice, ACK) => {
+                    self.stage = Stage::Asking;
+                    ui.navigate(self.asking());
+                    false
+                }
                 (Stage::Asking, INSTALL) => {
                     let job = Arc::new(Job::default());
                     let (payload, dir, desktop, worker) = (self.payload.clone(), self.dir.clone(), self.desktop, job.clone());
@@ -313,6 +336,9 @@ mod setup {
         // An update doesn't bring back a desktop shortcut that was deleted.
         let desktop = !opts.no_desktop && (!updating || desktop_link().is_some_and(|l| l.exists()));
         if opts.silent {
+            // No window to read, so the notice goes to stderr, where a script
+            // running the installer silently will see it.
+            eprintln!("{TOS}");
             // (RustCord's own updates come this way: what was chosen before is kept.)
             let installed = install(&payload, &dir, desktop, false, &Job::default());
             if let (Ok(()), Some(on)) = (&installed, opts.auto_update) {
@@ -321,8 +347,8 @@ mod setup {
             std::process::exit(if installed.is_ok() { 0 } else { 1 });
         }
         let auto_update = opts.auto_update.unwrap_or_else(auto_update);
-        let mut wizard = Wizard { payload, dir, updating, desktop, auto_update, offer_launch: !opts.no_launch, stage: Stage::Asking };
-        let first = wizard.asking();
+        let mut wizard = Wizard { payload, dir, updating, desktop, auto_update, offer_launch: !opts.no_launch, stage: Stage::Notice };
+        let first = wizard.notice();
         let (button, _) = run(first, &mut wizard);
         match wizard.stage {
             Stage::Done => {
@@ -333,6 +359,8 @@ mod setup {
                 }
             }
             Stage::Failed => std::process::exit(1),
+            // Closed from the notice: nothing was agreed to, nothing installed.
+            Stage::Notice => std::process::exit(1),
             _ => {}
         }
     }

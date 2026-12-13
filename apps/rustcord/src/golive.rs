@@ -371,7 +371,13 @@ impl RustCord {
     }
 
     fn premium_type(&self) -> u8 {
-        self.store.me.as_ref().and_then(|u| u.premium_type).unwrap_or(0)
+        // LocalNitro opens the quality list; what the voice server sends is its
+        // own decision, so this only changes what RustCord offers to pick.
+        if self.larp.unlocks(0, |n| n.hd_video) {
+            2
+        } else {
+            self.store.me.as_ref().and_then(|u| u.premium_type).unwrap_or(0)
+        }
     }
 
     /// The boost level of the server whose voice channel you're in (None in a DM call).

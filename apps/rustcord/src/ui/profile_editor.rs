@@ -572,6 +572,7 @@ impl RustCord {
     /// server profiles need (not Nitro Basic).
     pub(super) fn full_nitro(&self) -> bool {
         self.store.me.as_ref().and_then(|u| u.premium_type) == Some(2)
+            || self.larp.unlocks(0, |n| n.banner || n.name_styles || n.collectibles || n.animated_avatar)
     }
 
     /// Whether the server tag list fills in the draft (Settings → Profiles

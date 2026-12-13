@@ -200,7 +200,7 @@ impl RustCord {
             _ => Vec::new(),
         };
         let call_guild = self.voice.as_ref().and_then(|v| v.guild);
-        let nitro = self.store.me.as_ref().and_then(|m| m.premium_type).is_some_and(|p| p > 0);
+        let nitro = self.store.me.as_ref().and_then(|m| m.premium_type).is_some_and(|p| p > 0) || self.larp.unlocks(0, |n| n.soundboard);
         // Sections: the call's server first, then the rest by name.
         let mut guilds: Vec<(Id, String, Option<String>)> = self
             .soundboard

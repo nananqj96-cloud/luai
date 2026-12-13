@@ -42,17 +42,27 @@ fn paint_active_check(painter: &egui::Painter, t: &Theme, center: Pos2) {
 }
 
 /// The accounts to list: the saved ones, or (the demo, which saves none) the
-/// running one alone.
+/// running one alone, and then any larp accounts.
+///
+/// A larp account joins the list at the end and is drawn like the rest — its
+/// name, its picture, a tick when it's the one being worn — but it has no
+/// token, so `RustCord::switch_account` takes it for a costume rather than a
+/// login and it is never in `Saved::all_logins` or the credential store.
 pub fn listed_accounts(app: &RustCord) -> Vec<Account> {
-    if !app.accounts.list.is_empty() {
-        return app.accounts.list.clone();
+    let mut list = if !app.accounts.list.is_empty() {
+        app.accounts.list.clone()
+    } else {
+        app.store.me.as_ref().map(|me| vec![Account { id: me.id, username: me.username.clone(), global_name: me.global_name.clone(), avatar: me.avatar.clone() }]).unwrap_or_default()
+    };
+    for (i, a) in app.larp.accounts.iter().enumerate() {
+        list.push(Account { id: crate::larp::larp_id(i), username: a.shown().to_string(), global_name: a.nitro.then(|| a.shown().to_string()), avatar: a.avatar_link().map(str::to_string) });
     }
-    app.store.me.as_ref().map(|me| Account { id: me.id, username: me.username.clone(), global_name: me.global_name.clone(), avatar: me.avatar.clone() }).into_iter().collect()
+    list
 }
 
 /// The flyout's rows (inside its 8 px padding): each account (24 px avatar,
 /// username, the check on the active one), a separator, "Manage Accounts".
-pub fn flyout_rows(ui: &mut Ui, t: &Theme, accounts: &[Account], active: Option<Id>) -> Option<FlyoutPick> {
+pub fn flyout_rows(ui: &mut Ui, t: &Theme, accounts: &[Account], active: Option<Id>, larp: &crate::larp::Larp) -> Option<FlyoutPick> {
     let mut pick = None;
     let width = FLYOUT_W - 2.0 - 16.0;
     for a in accounts {
@@ -62,6 +72,8 @@ pub fn flyout_rows(ui: &mut Ui, t: &Theme, accounts: &[Account], active: Option<
         }
         let av = Rect::from_min_size(pos2(r.left() + 8.0, r.center().y - 12.0), vec2(24.0, 24.0));
         let user = a.user();
+        // A larp account's link avatar came along in Account::avatar, so this
+        // draws it the same way as any other account's picture.
         paint_avatar(ui, av, Some(user.avatar_or_default(64)), user.display_name());
         let name = ui.painter().text(pos2(av.right() + 8.0, r.center().y), Align2::LEFT_CENTER, &a.username, FontId::proportional(14.0), t.header_primary);
         if active == Some(a.id) {
@@ -105,6 +117,9 @@ impl RustCord {
         let t = self.theme.clone();
         let accounts = listed_accounts(self);
         let active = self.account.or(self.store.me_id());
+        // Which rows are larp accounts, worked out once: a larp account has no
+        // login, so it gets no "…" menu and nothing to log out of.
+        let larp_ids: Vec<Id> = (0..self.larp.accounts.len()).map(crate::larp::larp_id).collect();
         let mut action = None;
 
         let dim_clicked = modal_frame(ctx, &t, "manage_accounts", WINDOW_W, |ui| {
@@ -134,6 +149,9 @@ impl RustCord {
                         }
                         let (r, resp) = ui.allocate_exact_size(vec2(WINDOW_W - 48.0, 64.0), Sense::click());
                         let is_active = active == Some(a.id);
+                        // A larp account was never logged in, so it has no
+                        // "…", nothing to log out of, and no token to lose.
+                        let larp = larp_ids.contains(&a.id);
                         let more = Rect::from_center_size(pos2(r.right() - 36.0, r.center().y), vec2(40.0, 40.0));
                         let more_resp = ui.interact(more, egui::Id::new(("manage_accounts_more", a.id)), Sense::click());
                         if !is_active && resp.hovered() && !more_resp.hovered() {
@@ -149,12 +167,17 @@ impl RustCord {
                         } else {
                             ui.painter().text(pos2(x, r.center().y), Align2::LEFT_CENTER, &a.username, semibold(16.0), t.header_primary);
                         }
-                        if more_resp.hovered() || menu.is_some_and(|(id, _)| id == a.id) {
+                        if larp {
+                            ui.painter().text(pos2(r.right() - 12.0, r.center().y), Align2::RIGHT_CENTER, crate::i18n::tr("larp"), FontId::proportional(12.0), t.text_muted);
+                        }
+                        if !larp && (more_resp.hovered() || menu.is_some_and(|(id, _)| id == a.id)) {
                             ui.painter().rect_filled(more, 8.0, overlay(0.12));
                         }
                         let tint = if more_resp.hovered() { t.interactive_hover } else { t.interactive_normal };
-                        super::paint_icon(ui.painter(), Rect::from_center_size(more.center(), vec2(20.0, 20.0)), icon::MORE, tint);
-                        if more_resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                        if !larp {
+                            super::paint_icon(ui.painter(), Rect::from_center_size(more.center(), vec2(20.0, 20.0)), icon::MORE, tint);
+                        }
+                        if !larp && more_resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                             action = Some(Action::OpenMenu(a.id, more.left_bottom() + vec2(20.0, 4.0)));
                         } else if !is_active && resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                             action = Some(Action::Switch(a.id));

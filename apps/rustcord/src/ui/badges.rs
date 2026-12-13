@@ -104,6 +104,32 @@ impl BadgeInfo {
         }
     }
 
+    /// A badge BadgeForge switched on, as one of Discord's own list: the same
+    /// card, the same tooltip, and Discord's own artwork, since the id, name
+    /// and icon were read out of that very list. `owned` is set because it is
+    /// on the profile now — for this account, on this PC, and nowhere else.
+    pub fn forged(b: &crate::larp::ForgedBadge) -> BadgeInfo {
+        let art = b.has_art().then(|| b.icon.clone());
+        BadgeInfo {
+            id: b.id.chars().fold(0u32, |h, c| h.wrapping_mul(31).wrapping_add(u32::from(c))),
+            name: b.name.clone(),
+            description: b.description.clone(),
+            info_label: "BadgeForge".into(),
+            rarity: 0,
+            icon: art.clone(),
+            big_icon: art,
+            earnable: false,
+            owned: true,
+            hidden: false,
+            current_tier: b.tier.clone(),
+            next_tier: None,
+            tier_obtained: Vec::new(),
+            obtained_at: None,
+            tiers: Vec::new(),
+            progress: None,
+        }
+    }
+
     /// The small icon, in the current tier's look.
     pub fn small_icon(&self) -> Option<String> {
         self.tier(self.current_tier.as_deref()).and_then(|t| t.icon.clone()).or_else(|| self.icon.clone())
@@ -475,7 +501,20 @@ impl RustCord {
             return None;
         }
         match self.api_results.get(&tag)? {
-            Ok(v) => Some(v["badges"].as_array().into_iter().flatten().filter_map(BadgeInfo::parse).collect()),
+            Ok(v) => {
+                let mut all: Vec<BadgeInfo> = v["badges"].as_array().into_iter().flatten().filter_map(BadgeInfo::parse).collect();
+                // Your own row carries what BadgeForge switched on. Anyone
+                // else's is Discord's list untouched: none of this can be seen
+                // from outside this program.
+                if Some(user) == self.store.me_id() {
+                    for b in self.larp.extra_infos() {
+                        if !b.id.is_empty() && !all.iter().any(|x| x.id.to_string() == b.id) {
+                            all.push(BadgeInfo::forged(&b));
+                        }
+                    }
+                }
+                Some(all)
+            }
             Err(_) => None,
         }
     }

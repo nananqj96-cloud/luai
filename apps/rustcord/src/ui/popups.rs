@@ -595,7 +595,7 @@ impl RustCord {
         let id = item.id;
         let here_guild = self.store.channels.get(&channel).and_then(|c| c.guild_id);
         // Discord's canUseCustomStickersEverywhere: Nitro (not Basic).
-        let nitro = self.store.me.as_ref().and_then(|u| u.premium_type) == Some(2);
+        let nitro = self.store.me.as_ref().and_then(|u| u.premium_type) == Some(2) || self.larp.unlocks(0, |n| n.stickers || n.animated);
         // "Play sticker animations": 0 always, 1 on hover (a popout counts as
         // hovering, Discord's isInteracting), 2 never.
         let anim = super::sticker_animation();

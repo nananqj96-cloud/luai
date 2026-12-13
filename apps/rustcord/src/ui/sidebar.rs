@@ -795,7 +795,7 @@ impl RustCord {
                     clicked = Some(None);
                 }
                 // DMs with unread mentions, newest first, each with its count.
-                for id in self.store.dm_list().into_iter().filter(|c| self.store.mentions(*c) > 0) {
+                for id in self.shown_dms().into_iter().filter(|c| self.store.mentions(*c) > 0) {
                     let Some(c) = self.store.channels.get(&id) else { continue };
                     let name = self.store.label(c);
                     let r = server_icon(
@@ -2269,14 +2269,25 @@ impl RustCord {
 
         let mut select = None;
         // Pinned DMs first (Discord: its own group, newest message first like the rest).
-        let pinned: Vec<Id> = self.store.dm_list().into_iter().filter(|id| self.store.pinned_dms.contains(id)).collect();
+        // A larp account being worn: the list is empty, because this isn't the
+        // account those conversations belong to. Nothing is hidden from the
+        // store — switching back brings every one of them straight back.
+        let hidden = self.larp_on();
+        let pinned: Vec<Id> = self.shown_dms().into_iter().filter(|id| self.store.pinned_dms.contains(id)).collect();
         let mut menu_at: Option<(Id, egui::Pos2)> = None;
         let mut hovered_dm = None;
         let mut close_dm: Option<(Id, bool)> = None;
         let mut leave_group: Option<Id> = None;
         let mut wave_dm: Option<Id> = None;
         let mut order = pinned.clone();
-        order.extend(self.store.dm_list().into_iter().filter(|id| !pinned.contains(id)));
+        order.extend(self.shown_dms().into_iter().filter(|id| !pinned.contains(id)));
+        if hidden {
+            ui.add_space(4.0);
+            let r = Rect::from_min_size(ui.cursor().min, vec2(ui.available_width(), 34.0));
+            ui.painter().text(r.center() - vec2(0.0, 5.0), Align2::CENTER_CENTER, crate::i18n::tr("Direct messages are hidden while a larp account is being worn."), FontId::proportional(13.0), t.text_muted);
+            ui.painter().text(r.center() + vec2(0.0, 11.0), Align2::CENTER_CENTER, crate::i18n::tr("Switch back in the account menu."), FontId::proportional(13.0), t.channel_default);
+            ui.advance_cursor_after_rect(r);
+        }
         for id in order {
             let is_pinned = pinned.contains(&id);
             let Some(c) = self.store.channels.get(&id) else { continue };

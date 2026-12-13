@@ -523,6 +523,11 @@ pub struct ProfileBadge {
 
 impl ProfileBadge {
     pub fn icon_url(&self) -> String {
+        // A hash from the API, or a whole link BadgeForge kept from it (an
+        // animated badge is a .gif, so it can't be rebuilt from the hash).
+        if self.icon.starts_with("http://") || self.icon.starts_with("https://") {
+            return self.icon.clone();
+        }
         format!("https://cdn.discordapp.com/badge-icons/{}.png", self.icon)
     }
 }

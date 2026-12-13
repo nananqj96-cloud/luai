@@ -4763,7 +4763,7 @@ impl RustCord {
         } else if send {
             let text = draft.trim().to_string();
             // Over Discord's limit the message isn't sent and stays in the box.
-            if let Some(over) = over_limit(&text, self.store.me.as_ref().and_then(|u| u.premium_type)) {
+            if let Some(over) = over_limit(&text, self.upload_premium()) {
                 self.compose.too_long = Some(over);
             } else if self.compose.schedule.is_some_and(|(c, _)| c == ch) {
                 if !text.is_empty() {

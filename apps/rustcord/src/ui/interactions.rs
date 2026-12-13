@@ -510,8 +510,10 @@ impl RustCord {
     /// limit.
     fn form_file_cap(&self, channel: Id) -> String {
         const MB: u64 = 1024 * 1024;
-        let mine = match self.store.me.as_ref().and_then(|u| u.premium_type) {
-            Some(2) => 500 * MB,
+        // LocalNitro's own limit, when it has one; the API still stops an
+        // upload the account hasn't paid for.
+        let mine = match self.upload_premium() {
+            Some(2) => self.larp.nitro.upload_mb.max(500) as u64 * MB,
             Some(1 | 3) => 50 * MB,
             _ => 10 * MB,
         };

@@ -45,6 +45,10 @@ pub struct LoginState {
 pub enum SettingsTab {
     Account,
     Profiles,
+    /// RustCord's own cosmetics (see `larp.rs`): not Discord's settings pages.
+    BadgeForge,
+    LocalNitro,
+    AccountLarp,
     DataPrivacy,
     Messaging,
     Notifications,
@@ -294,6 +298,8 @@ pub struct RustCord {
     pub account_menu: Option<crate::features::AccountMenu>,
     /// The accounts you can switch between.
     pub accounts: crate::accounts::Saved,
+    /// BadgeForge, LocalNitro and Account Larp (see `larp.rs`).
+    pub larp: crate::larp::Larp,
     /// The account of the running session (None in the demo or logged out).
     pub account: Option<Id>,
     /// The running session's token (for Ctrl+R).
@@ -785,6 +791,7 @@ impl RustCord {
             prefs,
             account_menu: None,
             accounts,
+            larp: crate::larp::Larp::load(),
             account: None,
             token: None,
             session: 0,
@@ -1041,6 +1048,24 @@ impl RustCord {
     /// this one's session ends here (it stays logged in, to come back to), and
     /// the other opens where you left it, from its snapshot while it connects.
     pub fn switch_account(&mut self, id: Id) {
+        // A larp account is not a login: it has no token, and switching to it
+        // puts its name, picture and badges on the session you're really in
+        // (or takes them off). Nothing here goes to Discord.
+        if let Some(i) = self.larp.index_of(id) {
+            let key = self.larp.accounts[i].key.clone();
+            if self.larp.active.as_deref() == Some(key.as_str()) {
+                self.larp.unwear(&mut self.store.me);
+                self.toast(crate::i18n::tr("Back to your own account."), false);
+            } else {
+                self.larp.wear(&key, &mut self.store.me);
+                self.toast(crate::i18n::tr("Wearing a larp account: your direct messages are hidden."), false);
+            }
+            return;
+        }
+        // A real switch takes off whatever larp account was being worn.
+        if self.larp.active.is_some() {
+            self.larp.unwear(&mut self.store.me);
+        }
         if self.account == Some(id) && self.screen == Screen::Main {
             return;
         }
@@ -2397,6 +2422,12 @@ impl RustCord {
                 self.keep_login(me.id, &token);
             }
             self.account = Some(me.id);
+        }
+        // Wearing a larp account: it isn't this login, so the switcher keeps
+        // the real names and the cosmetics are re-applied to what READY gave.
+        if self.larp.active.is_some() {
+            self.larp.refresh(&mut self.store.me);
+            return;
         }
         self.accounts.update(&me);
     }
@@ -4795,6 +4826,8 @@ impl eframe::App for RustCord {
         self.manage_captcha(ctx, frame);
         self.manage_players(ctx, frame);
         self.settings_window(ctx);
+        // The Terms of Service notice the larp pages open, above the settings window.
+        self.larp_notice(ctx);
         self.keyboard_combos_ui(ctx);
         self.request_log_ui(ctx);
         self.spam_warnings_ui(ctx);

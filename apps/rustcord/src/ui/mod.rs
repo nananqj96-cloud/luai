@@ -18,6 +18,7 @@ pub mod guild_pages;
 pub mod boosts;
 pub mod interactions;
 mod login;
+mod larp;
 mod members;
 mod mentions;
 pub mod search;

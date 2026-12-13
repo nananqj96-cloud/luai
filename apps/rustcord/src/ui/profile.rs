@@ -1463,7 +1463,8 @@ impl RustCord {
             // Server tag chip + badges chip.
             // Like Discord: six badges, then "+N" (hover lists the rest).
             const SHOWN: usize = 6;
-            let badges: Vec<_> = profile.map(|p| p.badges.iter().chain(p.guild_badges.iter()).cloned().collect()).unwrap_or_default();
+            let earned: Vec<_> = profile.map(|p| p.badges.iter().chain(p.guild_badges.iter()).cloned().collect()).unwrap_or_default();
+            let badges: Vec<_> = if is_me { self.larp.row_badges(&earned) } else { earned };
             // The badge API's list is drawn with its own icons, other pictures
             // than the profile's: the profile's stay until those have loaded,
             // so the row doesn't go blank when the list arrives.
@@ -2765,7 +2766,7 @@ impl RustCord {
         let mut copy_id = false;
         let mut switch_pick = None;
         let accounts = super::switch_accounts::listed_accounts(self);
-        let active_account = self.account.or(Some(me.id));
+        let active_account = self.larp.worn_id().or_else(|| self.account.or(Some(me.id)));
         let mut open_badges = false;
         let my_badges: Vec<discord::model::ProfileBadge> =
             self.profiles.get(&(me.id, None)).and_then(|r| r.as_ref().ok()).map(|p| p.badges.clone()).unwrap_or_default();
@@ -3003,7 +3004,7 @@ impl RustCord {
                                     }
                                 }
                             } else {
-                                switch_pick = super::switch_accounts::flyout_rows(ui, &t, &accounts, active_account);
+                                switch_pick = super::switch_accounts::flyout_rows(ui, &t, &accounts, active_account, &self.larp);
                             }
                         });
                 });

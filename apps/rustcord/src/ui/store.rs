@@ -282,9 +282,47 @@ impl RustCord {
         }
     }
 
+    /// Whether a larp account is being worn right now.
+    pub(crate) fn larp_on(&self) -> bool {
+        self.larp.active_account().is_some()
+    }
+
+    /// The direct messages to list: none at all while a larp account is being
+    /// worn, which is what makes it read as a different person's account.
+    pub(crate) fn shown_dms(&self) -> Vec<discord::model::Id> {
+        if self.larp_on() {
+            Vec::new()
+        } else {
+            self.store.dm_list()
+        }
+    }
+
     pub(crate) fn has_nitro(&self) -> bool {
+        self.real_nitro() || self.larp.unlocks(0, |n| n.animated || n.external_emoji || n.stickers)
+    }
+
+    /// Nitro as the account really has it, with nothing added: the gates that
+    /// have to tell a server what you paid for go through this, not `has_nitro`.
+    pub(crate) fn real_nitro(&self) -> bool {
         self.store.me.as_ref().and_then(|u| u.premium_type).is_some_and(|p| p > 0)
             || matches!(&self.nitro, Some(Ok(subs)) if subs.iter().any(|s| s.kind == 1 && s.status == 1))
+    }
+
+    /// The tier the *message box* is opened at: 2 (4000 characters, a bigger
+    /// upload) while LocalNitro says so. Discord answers for what the account
+    /// really has when the message is sent, which is what `too_long` is for.
+    pub(crate) fn upload_premium(&self) -> Option<u8> {
+        if self.larp.unlocks(self.store.me.as_ref().and_then(|u| u.premium_type).unwrap_or(0), |n| n.long_messages || n.upload_mb > 10) {
+            Some(2)
+        } else {
+            self.store.me.as_ref().and_then(|u| u.premium_type)
+        }
+    }
+
+    /// The Nitro tier to act as, for a gate that only asks how much you have:
+    /// 2 (full Nitro) while LocalNitro is on, otherwise your account's own.
+    pub(crate) fn effective_premium(&self) -> u8 {
+        self.larp.premium_type(self.store.me.as_ref().and_then(|u| u.premium_type))
     }
 
     // ---- Quests ---------------------------------------------------------------

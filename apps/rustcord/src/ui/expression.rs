@@ -1399,7 +1399,7 @@ impl RustCord {
 
         let sections = self.sticker_sections(channel, &search);
         let here = self.store.channels.get(&channel).and_then(|c| c.guild_id);
-        let nitro = self.store.me.as_ref().and_then(|m| m.premium_type).unwrap_or(0) > 0;
+        let nitro = self.larp.unlocks(self.store.me.as_ref().and_then(|m| m.premium_type).unwrap_or(0), |n| n.stickers || n.external_emoji);
         let locked = |s: &StickerItem| !nitro && Some(s.guild) != here;
         // Discord's "Sticker animation" setting: 2 = never.
         let animate = super::sticker_animation() != 2;
