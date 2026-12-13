@@ -61,9 +61,35 @@ jobs:
           code=$?
           set -e
           python3 .github/workflows/report-errors.py d.json
-          echo "--- distinct crates that failed to build ---"
-          grep -oE "failed to (run custom build command|compile): \`?[a-zA-Z0-9_.:-]+" d.err | sort -u | head -20
-          grep -E "^error" d.err | head -12
-          echo "--- the dependency graph's own verdict ---"
-          cargo tree -p rustcord --target aarch64-linux-android -e normal --prefix none 2>/dev/null | awk '{print $1}' | sort -u | wc -l
+          # Which crates stop the port, as annotations: cargo's JSON says the
+          # crate each message came from, so this is a measured list rather than
+          # a guess from Cargo.toml.
+          python3 - <<'PY'
+          import json, collections
+          crates = collections.Counter()
+          kinds = collections.Counter()
+          for line in open('d.json', encoding='utf-8', errors='replace'):
+              line = line.strip()
+              if not line.startswith('{'):
+                  continue
+              try:
+                  m = json.loads(line)
+              except ValueError:
+                  continue
+              if m.get('reason') in ('build-script-executed',) and not (m.get('message') or {}).get('success', True):
+                  kinds['build-script'] += 1
+              if m.get('reason') == 'compiler-message':
+                  msg = m.get('message') or {}
+                  if msg.get('level') == 'error':
+                      name = ((m.get('target') or {}).get('name')) or '?'
+                      crates[name] += 1
+              if m.get('reason') in ('compiler-artifact',) and m.get('status') == 'failed':
+                  kinds['failed-unit:' + str(((m.get('target') or {}).get('name')))] += 1
+          top = crates.most_common(12)
+          print('::notice::crates with Android errors: ' + ', '.join(f'{n}({c})' for n, c in top) if top else '::notice::no per-crate rustc errors (the build stopped earlier)')
+          for line in open('d.err', encoding='utf-8', errors='replace'):
+              if line.startswith('error') or 'failed to run custom build command' in line or 'could not parse' in line:
+                  esc = line.strip().replace('%', '%25')[:220]
+                  print(f'::error::{esc}')
+          PY
           exit $code
