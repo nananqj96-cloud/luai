@@ -1572,7 +1572,7 @@ impl RustCord {
                             } else {
                                 let w = ui.fonts(|f| f.layout_no_wrap(crate::i18n::tr("Choose a file").into(), strong(14.0), Color32::WHITE).size().x) + 24.0;
                                 if button(ui, "Choose a file", overlay(0.12), t.header_primary, vec2(w.round(), 30.0), true).clicked() {
-                                    if let Some(path) = rfd::FileDialog::new().set_title(crate::i18n::tr("Upload a file")).pick_file() {
+                                    if let Some(path) = crate::filepick::FileDialog::new().set_title(crate::i18n::tr("Upload a file")).pick_file() {
                                         *value = path.to_string_lossy().into_owned();
                                     }
                                 }

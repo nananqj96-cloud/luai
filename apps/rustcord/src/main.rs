@@ -2,6 +2,7 @@
 
 mod accounts;
 mod fake;
+mod filepick;
 mod fun;
 mod app;
 mod cache;

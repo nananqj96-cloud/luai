@@ -624,7 +624,7 @@ fn field(ui: &mut Ui, t: &Theme, label: &str, text: &mut String, hint: &str, lim
 
 /// The file picker, as the rest of RustCord uses it.
 fn pick_file(title: &str) -> Option<String> {
-    let path = rfd::FileDialog::new().set_title(crate::i18n::tr(title)).add_filter(crate::i18n::tr("Images"), &["png", "jpg", "jpeg", "gif", "webp"]).pick_file()?;
+    let path = crate::filepick::FileDialog::new().set_title(crate::i18n::tr(title)).add_filter(crate::i18n::tr("Images"), &["png", "jpg", "jpeg", "gif", "webp"]).pick_file()?;
     Some(path.display().to_string())
 }
 

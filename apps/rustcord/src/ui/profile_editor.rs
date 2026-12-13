@@ -454,7 +454,7 @@ fn product_thumbnail(product: &Value) -> Option<String> {
 
 /// Ask for an image file and keep it for the preview and the save.
 fn pick_picture(ctx: &egui::Context) -> Option<Picture> {
-    let path = rfd::FileDialog::new().add_filter("Image", &["png", "jpg", "jpeg", "gif", "webp"]).pick_file()?;
+    let path = crate::filepick::FileDialog::new().add_filter("Image", &["png", "jpg", "jpeg", "gif", "webp"]).pick_file()?;
     let bytes = std::fs::read(&path).ok()?;
     let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("png").to_ascii_lowercase();
     let mime = match ext.as_str() {

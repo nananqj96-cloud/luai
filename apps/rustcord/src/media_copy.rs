@@ -71,7 +71,7 @@ fn copy(bytes: &[u8]) -> Result<(), String> {
 
 /// The file as Discord sent it, wherever the save dialog says (None: cancelled).
 fn save(uri: &str, bytes: &[u8]) -> Option<(String, bool)> {
-    let path = rfd::FileDialog::new().set_title(crate::i18n::tr("Save Image")).set_file_name(file_name(uri, bytes)).save_file()?;
+    let path = crate::filepick::FileDialog::new().set_title(crate::i18n::tr("Save Image")).set_file_name(file_name(uri, bytes)).save_file()?;
     Some(match std::fs::write(&path, bytes) {
         Ok(()) => (crate::i18n::tr("Image saved.").to_string(), false),
         Err(e) => (crate::i18n::trf("Couldn't save that image: {e}", &[("e", &e)]), true),
