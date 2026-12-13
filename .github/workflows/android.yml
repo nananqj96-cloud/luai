@@ -99,32 +99,14 @@ jobs:
 
       - name: Package an APK
         # Only reached if the library actually built. cargo-apk writes the
-        # AndroidManifest, drops the .so into lib/<abi>/, and signs a debug APK.
+        # AndroidManifest from apps/rustcord/Cargo.toml's [package.metadata.android],
+        # drops the .so into lib/arm64-v8a/ and signs a debug APK.
         if: success()
         run: |
           set -euo pipefail
           cargo install cargo-apk --locked
-          python3 - <<'PY'
-          p = 'apps/rustcord/Cargo.toml'
-          s = open(p).read()
-          if '[package.metadata.android]' not in s:
-              s += """
-[package.metadata.android]
-package = "dev.rustcord.app"
-label = "RustCord"
-build_targets = ["aarch64-linux-android"]
-
-[package.metadata.android.sdk]
-target_sdk_version = 34
-
-[package.metadata.android.application]
-intent_filter_action = android.intent.action.MAIN
-theme = "@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen"
-"""
-              open(p, 'w').write(s)
-          PY
           cargo apk build -p rustcord --release -t aarch64-linux-android
-          find . -name '*.apk'
+          find . -name '*.apk' -not -path './target-android/*'
 
       - uses: actions/upload-artifact@v7
         if: success()

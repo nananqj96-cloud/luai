@@ -143,3 +143,16 @@ windows = { version = "0.58", features = [
 # COM objects of RustCord's own (`#[implement]`: a video's bytes lent to
 # Media Foundation, src/video.rs), at the version `windows` uses.
 windows-core = "0.58"
+
+# What cargo-apk writes the AndroidManifest from (see .github/workflows/android.yml).
+[package.metadata.android]
+package = "dev.rustcord.app"
+label = "RustCord"
+build_targets = ["aarch64-linux-android"]
+
+[package.metadata.android.sdk]
+target_sdk_version = 34
+
+[package.metadata.android.application]
+intent_filter_action = "android.intent.action.MAIN"
+theme = "@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen"
