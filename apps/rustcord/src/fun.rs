@@ -178,9 +178,12 @@ impl Fun {
             self.spawn(Pos2::new(rect.center().x, rect.center().y - 60.0), 30, true);
         }
 
+        // Read once, outside the loop: `self.on` borrows the app, and the loop
+        // below has `self.parts` borrowed mutably.
+        let raining = self.on("rain");
         for q in &mut self.parts {
             q.pos += q.vel * dt;
-            let rain = self.on("rain") && q.size > 14.0;
+            let rain = raining && q.size > 14.0;
             q.vel.y += if rain { 6.0 } else { 260.0 } * dt;
             q.life -= dt * if rain { 0.05 } else { 0.85 };
         }
