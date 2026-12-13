@@ -7,7 +7,7 @@
 //! site already does when the person presses Cancel.
 
 #[cfg(not(target_os = "android"))]
-pub use crate::filepick::FileDialog;
+pub use rfd::FileDialog;
 
 /// Android: no window to pick from. Uploads, saved images and picked icons are
 /// unavailable, and nothing else about the app is.
