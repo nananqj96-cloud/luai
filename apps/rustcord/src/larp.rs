@@ -124,18 +124,6 @@ impl Default for NitroUnlocks {
     }
 }
 
-impl NitroUnlocks {
-    /// The Nitro tier these unlocks stand in for: 2 (full Nitro), or 0 when the
-    /// master switch is off. Gates that compare `premium_type` read this.
-    pub fn premium_type(&self) -> u8 {
-        if self.enabled {
-            2
-        } else {
-            0
-        }
-    }
-}
-
 /// A made-up account: what the switcher shows and what wearing it draws.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -306,16 +294,6 @@ impl Larp {
 
     // ---- LocalNitro -----------------------------------------------------------
 
-    /// The Nitro tier to act as: `premium_type` for the gates that read it
-    /// straight off the account.
-    pub fn premium_type(&self, real: Option<u8>) -> u8 {
-        if self.ready() && self.nitro.enabled {
-            self.nitro.premium_type()
-        } else {
-            real.unwrap_or(0)
-        }
-    }
-
     /// Whether LocalNitro is standing in for one named feature: the master
     /// switch on, and that one's own switch on too. `real` is what the account
     /// actually has, which always counts.
@@ -347,20 +325,9 @@ impl Larp {
         self.active.as_deref().and_then(|k| self.accounts.iter().find(|a| a.key == k))
     }
 
-    /// Whether `id` belongs to a larp account (so a switch is never taken for
-    /// a login and no token is ever looked up for it).
-    pub fn is_larp(&self, id: Id) -> bool {
-        self.index_of(id).is_some()
-    }
-
     /// Which entry a switcher id stands for.
     pub fn index_of(&self, id: Id) -> Option<usize> {
         (0..self.accounts.len()).find(|i| larp_id(*i) == id)
-    }
-
-    /// The account a switcher id stands for.
-    pub fn account(&self, id: Id) -> Option<&LarpAccount> {
-        self.index_of(id).map(|i| &self.accounts[i])
     }
 
     /// The account being worn, by switcher id (None: the real one).

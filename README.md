@@ -33,6 +33,30 @@ No Electron, no browser engine: one small program that looks and feels like Disc
 > RustCord is unofficial and not made or endorsed by Discord. Third-party clients are against
 > Discord's Terms of Service and could get your account flagged. Use it at your own risk.
 
+## This fork adds three client-side cosmetics
+
+**BadgeForge**, **LocalNitro** and **Account Larp** — a new **Larp** group in User Settings.
+All three change only what RustCord draws on your own PC; none of it is sent to Discord, and
+nobody else can see any of it.
+
+They are still against Discord's Terms of Service, so the installer now opens on that notice and
+stops unless you press *I understand — install*, and the pages stay inert until you've agreed to
+the same notice inside the app. [docs/larp.md](docs/larp.md) covers each one and, feature by
+feature, what a client can and cannot do about it.
+
+| | |
+| --- | --- |
+| **BadgeForge** | Discord's own badge list, a switch on every entry, worn on your profile. |
+| **LocalNitro** | one switch per Nitro feature, opening RustCord's gates. |
+| **Account Larp** | accounts that aren't logins, in Discord's Switch Accounts list. |
+
+There is **no Android build**, and there wasn't one to keep: RustCord is Windows, Linux and
+macOS, and an APK means porting it. [docs/android.md](docs/android.md) is the concrete list of
+what blocks it.
+
+Upstream RustCord's history, its PolyForm Noncommercial License 1.0.0 and its required notice
+(*Copyright (c) 2026 VRonGitHub*) are all kept.
+
 <a id="downloads"></a>
 ## 📦 Downloads
 

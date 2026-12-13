@@ -319,12 +319,6 @@ impl RustCord {
         }
     }
 
-    /// The Nitro tier to act as, for a gate that only asks how much you have:
-    /// 2 (full Nitro) while LocalNitro is on, otherwise your account's own.
-    pub(crate) fn effective_premium(&self) -> u8 {
-        self.larp.premium_type(self.store.me.as_ref().and_then(|u| u.premium_type))
-    }
-
     // ---- Quests ---------------------------------------------------------------
 
     pub fn quests_ui(&mut self, ui: &mut Ui) {
