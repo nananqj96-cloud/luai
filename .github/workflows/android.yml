@@ -63,7 +63,14 @@ jobs:
             echo "AR_${up}=$tool/llvm-ar" >> "$GITHUB_ENV"
           done
           echo "ANDROID_NDK_HOME=$ndk" >> "$GITHUB_ENV"
+          echo "NDK_HOME=$ndk" >> "$GITHUB_ENV"
           echo "CARGO_TARGET_DIR=$PWD/target-android" >> "$GITHUB_ENV"
+          # ring (via cc-rs) asks for the tool by its bare NDK name, e.g.
+          # "aarch64-linux-android-clang", which only resolves if the toolchain's
+          # bin directory is on PATH: without it the build script dies with
+          # 'failed to find tool "aarch64-linux-android-clang"'. The NDK ships
+          # both that name and the API-qualified one used as the linker above.
+          echo "$tool" >> "$GITHUB_PATH"
 
       - name: Compile for aarch64-linux-android
         # `--locked` is not used: this fork adds android-activity's activity
