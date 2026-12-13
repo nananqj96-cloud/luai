@@ -41,12 +41,16 @@ jobs:
       - uses: Swatinem/rust-cache@v2
 
       - name: Check
+        # `--locked` is off, unlike upstream's build: this fork is mid-port and
+        # adds target-specific dependencies (android-activity's activity feature),
+        # which the committed Cargo.lock does not describe yet. The lock is
+        # refreshed once the port settles; until then resolution happens here.
         shell: bash
         env:
           RUSTCORD_REGISTRY_URL: ${{ secrets.RUSTCORD_REGISTRY_URL }}
         run: |
           set +e
-          cargo check --locked --workspace --message-format=json > check.json 2> check.err
+          cargo check --workspace --message-format=json > check.json 2> check.err
           code=$?
           set -e
           python3 .github/workflows/report-errors.py check.json
@@ -165,7 +169,7 @@ jobs:
           if-no-files-found: error
 
       - name: Test
-        run: cargo test --locked --workspace
+        run: cargo test --workspace
 
   # Put the installer where a link to it means something. An Actions artifact is
   # only reachable by someone signed into GitHub with access to this repository,

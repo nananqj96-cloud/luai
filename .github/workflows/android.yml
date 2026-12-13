@@ -93,7 +93,21 @@ jobs:
                   seen['build-script:' + str(((m.get('package_id') or {}).get('source') or '?'))] += 1
           print('::notice::' + (', '.join(f'{n} ({c})' for n, c in seen.most_common(12)) if seen else 'no rustc errors: something else stopped it'))
           PY
-          grep -E "^error|failed to run custom build command" a.err | head -15 | sed 's/^/::error::/' || true
+          # A build script's own complaint is the useful part, and it sits in the
+          # block after the "failed to run custom build command" line, not in a
+          # rustc message -- so the annotation reporter above can't see it.
+          python3 - <<'PY'
+          import re
+          text = open('a.err', encoding='utf-8', errors='replace').read()
+          for m in re.finditer(r"error: failed to run custom build command for `([^`]+)`(.{0,1400})", text, re.S):
+              crate, rest = m.group(1), m.group(2)
+              body = rest.split('--- stderr')[-1].strip().splitlines()
+              why = ' | '.join(l.strip() for l in body[:4])[:400]
+              print("::error file=apps/rustcord/Cargo.toml,line=1::%s: %s" % (crate, why.replace("%", "%25")))
+          for l in text.splitlines():
+              if l.startswith('error[') or (l.startswith('error:') and 'custom build command' not in l):
+                  print("::error::" + l.strip()[:400].replace("%", "%25"))
+          PY
           ls -la target-android/aarch64-linux-android/release/librustcord.so 2>/dev/null || echo "no librustcord.so yet"
           exit $code
 
