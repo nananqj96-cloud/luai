@@ -21,6 +21,19 @@ LIMIT = int(__import__("os").environ.get("REPORT_LIMIT", "45"))
 OUR_CODE = ("apps/", "crates/discord/", "crates/rencord/", "crates/voice/")
 
 
+def first_span(m):
+    """Where a diagnostic points. cargo puts them in `spans`, and the primary one
+    is the place worth printing; a whole-macro span is not."""
+    spans = m.get("spans") or []
+    for s in spans:
+        if s.get("is_primary") and s.get("file_name"):
+            return s
+    for s in spans:
+        if s.get("file_name"):
+            return s
+    return m.get("span") or {}
+
+
 def esc(text: str) -> str:
     """Escaping a workflow command's payload, per GitHub's own rules."""
     return text.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
@@ -51,8 +64,12 @@ def main(paths):
                 # Some diagnostics (E0382's headline, for one) carry an empty
                 # span and put the place in a child instead.
                 if not (m.get("span") or {}).get("file_name"):
+                    m["span"] = first_span(m)
+                if not (m.get("span") or {}).get("file_name"):
                     for c in m.get("children") or []:
-                        sp = c.get("span") or {}
+                        sp = c.get("span") or c.get("spans") or {}
+                        if isinstance(sp, list):
+                            sp = next((x for x in sp if x.get("file_name")), {})
                         if sp.get("file_name"):
                             m["span"] = sp
                             break
