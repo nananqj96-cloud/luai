@@ -17,7 +17,9 @@ that aren't theirs, and Discord can disable an account for using one — RustCor
 says the same thing about itself in its own README. These pages stack more of
 the same kind of thing on top. Read the notice, and use your own account.
 
-Everything lives in one file, `<config>/larp.json`, beside `accounts.json`.
+Everything lives in one file, `<config>/larp.json`, beside `accounts.json` — on Windows
+that is `%APPDATA%\RustCord\RustCord\config\larp.json`. Delete it to start over; it holds
+no token.
 Delete it to be back where you started; no larp account has a token anywhere,
 and the OS credential store is never touched for one.
 
@@ -125,8 +127,17 @@ python3 -m venv .venv-check && .venv-check/bin/pip install tree-sitter tree-sitt
 .venv-check/bin/python scripts/parse-check.py $(find apps crates/discord crates/rencord -name '*.rs')
 ```
 
-It is a syntax check only — brace and statement level, not types. The real check
-is the Windows/Linux/macOS build, which runs on every pull request.
+It is a syntax check only — brace and statement level, not types. The real check is
+`.github/workflows/larp-build.yml`, which runs `cargo check --workspace` on Windows and
+Linux and posts every `rustc` error as a check annotation, then builds and tests the
+Windows installer.
+
+| | |
+| --- | --- |
+| `cargo check --workspace` | clean on Windows **and** Linux |
+| `build-installer.cmd` | produced `RustCordSetup-…exe` (23.7 MB), uploaded as an artifact |
+| `cargo test --locked --workspace` | passes |
+| upstream Linux, macOS, Windows workflows | pass |
 
 ## Building it
 
