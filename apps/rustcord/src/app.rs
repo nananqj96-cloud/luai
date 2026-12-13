@@ -672,6 +672,10 @@ impl RustCord {
     pub fn new(cc: &eframe::CreationContext, demo: bool, backend: Backend, launch: Launch) -> Self {
         crate::diagnostics::trim_after_graphics_setup();
         backend.attach(cc.egui_ctx.clone());
+        // Pictures picked from the PC (LocalNitro's avatar and banner, FakeConvos'
+        // own) live as base64 in the save files, and egui can only draw them once
+        // their bytes are registered under an address of their own.
+        crate::pictures::set_ctx(&cc.egui_ctx);
         egui_extras::install_image_loaders(&cc.egui_ctx);
         crate::net_images::NetImages::install(&cc.egui_ctx);
         crate::net_images::LruTextures::install(&cc.egui_ctx);

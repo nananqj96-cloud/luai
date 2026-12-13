@@ -137,9 +137,10 @@ pub struct LarpAccount {
     pub display: String,
     pub pronouns: String,
     pub bio: String,
-    /// The profile icon: an `https://` link used as it is, or a picked file's
-    /// bytes as base64 (so it keeps working when the file is gone). Empty, and
-    /// Discord's own default avatar is drawn, as for an account with no picture.
+    /// The profile icon: a link used as it is, or a picked file's bytes as base64
+    /// (so it keeps working when the file is gone). Empty, and Discord's own default
+    /// avatar is drawn, as for an account with no picture. Either form reaches egui
+    /// through [`LarpAccount::avatar_uri`].
     pub avatar_url: String,
     /// Where `avatar_url`'s bytes came from, kept only to name the picture.
     pub avatar_file: String,
@@ -170,29 +171,30 @@ impl LarpAccount {
             global_name: (!self.display.trim().is_empty()).then(|| self.display.clone()),
             // Its own picture when it has one that is a link; a picked file is
             // base64, which only ui::larp's painter can draw.
-            avatar: self.avatar_link().map(str::to_string),
+            avatar: self.avatar_uri(),
             // Discord picks its default avatar from the legacy discriminator
             // (`d % 5`), and index 0 is its blurple one. A larp account has no
             // picture by design, so it asks for that one rather than leaving it
             // to be hashed out of a reserved id, which came up yellow.
             discriminator: Some("5".to_string()),
             premium_type: self.nitro.then_some(2),
-            banner: self.banner_url.as_str().strip_prefix("https://").map(|_| self.banner_url.clone()),
+            banner: crate::pictures::uri_of(&self.banner_url),
             accent_color: self.accent,
             bio: (!self.bio.trim().is_empty()).then(|| self.bio.clone()),
             ..Default::default()
         }
     }
 
-    /// Its picture, when it's a link an image loader can reach (a picked file
-    /// is base64, which only `ui::larp::paint_avatar` can draw).
-    pub fn avatar_link(&self) -> Option<&str> {
-        (self.avatar_url.starts_with("http://") || self.avatar_url.starts_with("https://")).then_some(self.avatar_url.as_str())
+    /// Its picture as something egui can draw: a link as it is, or, for a picked
+    /// file, the `bytes://` address its stored base64 was registered under.
+    pub fn avatar_uri(&self) -> Option<String> {
+        crate::pictures::uri_of(&self.avatar_url)
     }
 
-    /// Its banner, when it's a link an image loader can reach.
-    pub fn banner_link(&self) -> Option<&str> {
-        (self.banner_url.starts_with("https://") || self.banner_url.starts_with("http://")).then_some(self.banner_url.as_str())
+    /// Its banner, the same way. A picked GIF works here too, because the bytes go
+    /// through egui's own decoders rather than a URL that has to end in `.png`.
+    pub fn banner_uri(&self) -> Option<String> {
+        crate::pictures::uri_of(&self.banner_url)
     }
 }
 
@@ -618,7 +620,7 @@ impl Larp {
             // card, which asks the persona, stayed blurple.
             me.discriminator = Some("5".to_string());
             me.bio = (!account.bio.trim().is_empty()).then(|| account.bio.clone());
-            me.banner = account.banner_link().map(str::to_string);
+            me.banner = account.banner_uri();
             me.accent_color = account.accent;
             me.premium_type = account.nitro.then_some(2).or_else(|| self.nitro.enabled.then_some(2));
         }
@@ -645,7 +647,7 @@ impl Larp {
         me.username = if account.username.trim().is_empty() { "larp".to_string() } else { account.username.clone() };
         me.global_name = (!account.display.trim().is_empty()).then(|| account.display.clone());
         me.avatar = None;
-        me.banner = account.banner_link().map(str::to_string);
+        me.banner = account.banner_uri();
         me.accent_color = account.accent;
         me.premium_type = account.nitro.then_some(2).or_else(|| self.nitro_on().then_some(2));
     }
