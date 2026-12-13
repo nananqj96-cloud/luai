@@ -10,7 +10,15 @@ name: Larp build (Windows installer)
 on:
   push:
     branches: [arena/d52e7c87-luai]
+    # Editing CI or docs must not cost another 20-minute installer build; the
+    # Android job is iterated on often while the port is being attempted.
+    paths-ignore:
+      - ".github/**"
+      - "docs/**"
   pull_request:
+    paths-ignore:
+      - ".github/**"
+      - "docs/**"
   workflow_dispatch:
 
 permissions:
