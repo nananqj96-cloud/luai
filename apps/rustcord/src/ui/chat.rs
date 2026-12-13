@@ -872,6 +872,7 @@ impl RustCord {
                     crate::features::StorePage::Nitro => self.nitro_ui(ui),
                     crate::features::StorePage::Shop => self.shop_ui(ui),
                     crate::features::StorePage::Quests => self.quests_ui(ui),
+                    crate::features::StorePage::RustyAI => self.rustyai_ui(ui),
                 }
             } else {
                 self.friends_ui(ui);

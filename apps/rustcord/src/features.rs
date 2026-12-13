@@ -296,6 +296,9 @@ pub enum StorePage {
     Nitro,
     Shop,
     Quests,
+    /// RustyAI: the local AI chat, a button under Shop. Nothing on this page is
+    /// sent to Discord, and the Discord token is never sent to a provider.
+    RustyAI,
 }
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]

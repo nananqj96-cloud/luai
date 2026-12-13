@@ -24,7 +24,6 @@ impl RustCord {
         }
         (self.current_guild, self.current_channel) = (None, None);
         self.friends_open = true;
-        self.toast(crate::i18n::tr("Now wearing a larp account."), false);
     }
 
     /// Keep the profile cards, the account menu and the switcher in step with
@@ -389,7 +388,7 @@ impl RustCord {
     /// RustCord is not Discord's client. That is against their Terms, and an
     /// account can be stopped for it, so it gets said plainly rather than
     /// buried in a file nobody opens.
-    fn larp_gate(&mut self, ui: &mut Ui, t: &Theme) -> bool {
+    pub(crate) fn larp_gate(&mut self, ui: &mut Ui, t: &Theme) -> bool {
         if self.larp.tos_accepted {
             Frame::none().fill(t.notice_positive.0).rounding(8.0).inner_margin(Margin::symmetric(14.0, 10.0)).show(ui, |ui| {
                 ui.horizontal(|ui| {

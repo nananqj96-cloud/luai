@@ -2231,6 +2231,7 @@ impl RustCord {
             (icon::MAIL, crate::i18n::tr("Message Requests"), None, requests),
             (icon::NITRO, crate::i18n::tr("Nitro Home"), Some(StorePage::Nitro), 0),
             (icon::SHOP, crate::i18n::tr("Shop"), Some(StorePage::Shop), 0),
+            (icon::STAR, crate::i18n::tr("RustyAI"), Some(StorePage::RustyAI), 0),
             (icon::QUESTS, crate::i18n::tr("Quests"), Some(StorePage::Quests), 0),
         ] {
             let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), super::dense(40.0)), Sense::click());

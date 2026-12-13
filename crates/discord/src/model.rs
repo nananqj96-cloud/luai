@@ -733,6 +733,11 @@ impl UserProfile {
             .as_ref()
             .and_then(|p| p.banner.clone())
             .or_else(|| self.user.banner.clone())?;
+        // A whole link passes through as it is (one kept from BadgeForge, or a
+        // LocalNitro banner): it isn't a hash to build a URL from.
+        if hash.starts_with("http://") || hash.starts_with("https://") {
+            return Some(hash);
+        }
         let ext = if hash.starts_with("a_") { "gif" } else { "png" };
         Some(format!("https://cdn.discordapp.com/banners/{}/{}.{ext}?size=600", self.user.id, hash))
     }

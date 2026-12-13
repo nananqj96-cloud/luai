@@ -687,6 +687,8 @@ const NAV: &[(&str, &[Page])] = &[
             page(SettingsTab::BadgeForge, "BadgeForge", icon::BADGE, &[]),
             page(SettingsTab::LocalNitro, "LocalNitro", "nitro", &[]),
             page(SettingsTab::AccountLarp, "Account Larp", icon::USER_CIRCLE, &[]),
+            page(SettingsTab::FakeConvos, "FakeConvos", icon::FRIENDS, &[]),
+            page(SettingsTab::Fun, "Fun", icon::STAR, &[]),
         ],
     ),
     (
@@ -1094,6 +1096,8 @@ impl RustCord {
                             SettingsTab::BadgeForge => self.badgeforge_tab(ui, &t),
                             SettingsTab::LocalNitro => self.localnitro_tab(ui, &t),
                             SettingsTab::AccountLarp => self.account_larp_tab(ui, &t),
+                            SettingsTab::FakeConvos => self.fakeconvos_tab(ui, &t),
+                            SettingsTab::Fun => self.fun_tab(ui, &t),
                             SettingsTab::DataPrivacy => self.data_privacy_tab(ui, &t),
                             SettingsTab::Messaging => self.messaging_tab(ui, &t),
                             SettingsTab::Notifications => self.notifications_tab(ui, &t),

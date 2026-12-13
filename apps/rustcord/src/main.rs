@@ -1,6 +1,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod accounts;
+mod fake;
+mod fun;
 mod app;
 mod cache;
 mod clipboard;

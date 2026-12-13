@@ -15,7 +15,7 @@ use crate::backend::Command;
 use crate::captcha_view::Challenge;
 use crate::style::{icon, icon_font, overlay, Theme};
 use discord::model::{AvatarDecoration, Collectibles, DisplayNameStyle, Id, Nameplate, PrimaryGuild, ProfileCollectible, ProfileEffectRef, ProfileMeta, User, UserProfile};
-use eframe::egui::{self, color_picker, pos2, vec2, Align2, Color32, FontId, Frame, Key, Margin, Order, Rect, RichText, ScrollArea, Sense, Stroke, Ui};
+use eframe::egui::{self, color_picker, pos2, vec2, Align2, Color32, FontId, Frame, Key, Margin, Order, Rect, RichText, ScrollArea, Sense, Stroke, TextEdit, Ui};
 use serde_json::{json, Map, Value};
 use std::collections::VecDeque;
 use std::sync::Arc;
@@ -907,11 +907,17 @@ impl RustCord {
             if resp.clicked() {
                 open = Some((Tile::Effect, r.left_bottom()));
             }
-            // Frames are chosen on discord.com.
+            // Discord makes you change a frame on its own site. LocalNitro has the
+            // frame here, in the same picker as the decoration, and wears it from
+            // larp.json.
             let (r, resp) = tile(ui, half, crate::i18n::tr("Change Frame"), false);
             plus(ui, t, r.center());
             if resp.clicked() {
-                self.open_discord(ui, "your profile frame is changed");
+                if self.larp.nitro_on() && self.larp.nitro.collectibles {
+                    open = Some((Tile::Decoration, r.left_bottom()));
+                } else {
+                    self.open_discord(ui, "your profile frame is changed");
+                }
             }
         });
 
@@ -963,6 +969,25 @@ impl RustCord {
     /// true once one is clicked.
     fn picture_menu(&mut self, ui: &mut Ui, t: &Theme, which: Tile) -> bool {
         let avatar = which == Tile::Avatar;
+        // LocalNitro's banner: a whole https:// link, worn on this PC. A picked
+        // file is still there below; Discord's own banner field takes a hash, so a
+        // link is the one thing its API would never accept and the one thing a
+        // profile can wear without paying.
+        if !avatar && self.larp.nitro_on() && self.larp.nitro.banner {
+            let ctx = ui.ctx().clone();
+            let mut link = ctx.data(|d| d.get_temp::<String>(egui::Id::new("larp_banner_link"))).unwrap_or_default();
+            ui.label(RichText::new(crate::i18n::tr("Or paste a banner link")).size(12.0).color(t.header_secondary));
+            ui.horizontal(|ui| {
+                let w = (ui.available_width() - 54.0).max(60.0);
+                ui.add(TextEdit::singleline(&mut link).hint_text("https://cdn.discordapp.com/banners/…").desired_width(w));
+                if super::settings::primary_button(ui, t, "Wear").clicked() {
+                    self.larp.look.banner = (!link.trim().is_empty()).then(|| link.trim().to_string());
+                    self.larp.save();
+                }
+            });
+            ctx.data_mut(|d| d.insert_temp(egui::Id::new("larp_banner_link"), link));
+            ui.add_space(6.0);
+        }
         let server = self.profile_editor.guild.is_some();
         let saved = self.saved_picture(avatar);
         let draft = &self.profile_editor.draft;
@@ -1029,6 +1054,36 @@ impl RustCord {
         if server && d.theme.is_some() && super::settings::secondary_button(ui, t, "Reset Theme").clicked() {
             d.theme = None;
         }
+        // LocalNitro: Discord's own gradient presets, so the picker has something
+        // in it, and the theme is worn here (see `Larp::apply_nitro`).
+        let mut picked: Option<Option<[u32; 2]>> = None;
+        if self.larp.nitro_on() && self.larp.nitro.banner {
+            ui.add_space(8.0);
+            ui.label(RichText::new(crate::i18n::tr("Discord's gradients")).size(12.0).color(t.header_secondary));
+            let cur = d.theme;
+            ScrollArea::vertical().max_height(220.0).auto_shrink([false, false]).show(ui, |ui| {
+                for g in crate::style::GRADIENT_PRESETS {
+                    let a = g.stops.first().map(|s| s.0).unwrap_or(BRAND);
+                    let b = g.stops.last().map(|s| s.0).unwrap_or(BRAND);
+                    if ui.selectable_label(cur == Some([a, b]), g.name).clicked() {
+                        picked = Some(Some([a, b]));
+                    }
+                }
+                if ui.selectable_label(cur.is_none(), crate::i18n::tr("No theme")).clicked() {
+                    picked = Some(None);
+                }
+            });
+        }
+        if let Some(v) = picked {
+            d.theme = v;
+        }
+        // Worn from larp.json rather than only from Discord's copy: its API keeps a
+        // theme for accounts that pay for one, and refuses it for accounts that
+        // don't, so a saved theme came straight back off again.
+        if self.larp.nitro_on() && self.larp.look.theme.as_deref().map(|t| t.to_vec()) != d.theme.map(|c| c.to_vec()) {
+            self.larp.look.theme = d.theme.map(|c| c.to_vec());
+            self.larp.save();
+        }
     }
 
     fn name_style_menu(&mut self, ui: &mut Ui, t: &Theme) {
@@ -1090,6 +1145,29 @@ impl RustCord {
             _ => &d.decoration,
         };
         let worn = worn.as_ref().map(|c| c.sku);
+        // Discord's list is what your account owns, and a free account owns nothing
+        // at all: with LocalNitro on, the tile's own asset name is the list.
+        if matches!(&self.profile_editor.owned, Some(Ok(l)) if l.is_empty()) && self.larp.nitro_on() && self.larp.nitro.collectibles {
+            let ctx = ui.ctx().clone();
+            let mut asset = self.larp.look.decoration.clone().unwrap_or_default();
+            ui.label(RichText::new("You own none of these. Name an asset instead — the part of https://cdn.discordapp.com/avatar-decoration-presets/NAME.png before the .png — and RustCord wears it.").size(12.0).color(t.text_muted));
+            let mut keep = asset.clone();
+            let w = (ui.available_width() - 54.0).max(60.0);
+            ui.horizontal(|ui| {
+                ui.add(TextEdit::singleline(&mut keep).hint_text("4127024427878260872").desired_width(w));
+                if super::settings::primary_button(ui, t, "Wear").clicked() {
+                    let clean = keep.trim().trim_start_matches("https://").rsplit('/').next().unwrap_or("").trim_end_matches(".png").trim_end_matches(".gif").to_string();
+                    match which {
+                        Tile::Effect => self.larp.look.effect = (!clean.is_empty()).then_some(clean),
+                        _ => self.larp.look.decoration = (!clean.is_empty()).then_some(clean),
+                    }
+                    self.larp.save();
+                }
+            });
+            let _ = ctx;
+            let _ = asset;
+            return false;
+        }
         let list = match &self.profile_editor.owned {
             Some(Ok(list)) => list,
             Some(Err(e)) => {

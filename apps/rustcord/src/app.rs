@@ -49,6 +49,9 @@ pub enum SettingsTab {
     BadgeForge,
     LocalNitro,
     AccountLarp,
+    /// Settings → FakeConvos and Settings → Fun.
+    FakeConvos,
+    Fun,
     DataPrivacy,
     Messaging,
     Notifications,
@@ -300,6 +303,11 @@ pub struct RustCord {
     pub accounts: crate::accounts::Saved,
     /// BadgeForge, LocalNitro and Account Larp (see `larp.rs`).
     pub larp: crate::larp::Larp,
+    /// Fake conversations and the RustyAI chat behind them (see `fake.rs`).
+    pub fake: crate::fake::Fake,
+    /// What the store's fake rows were built from: when it changes, so do they.
+    fake_fp: u64,
+    pub fun: crate::fun::Fun,
     /// The account of the running session (None in the demo or logged out).
     pub account: Option<Id>,
     /// The running session's token (for Ctrl+R).
@@ -792,6 +800,9 @@ impl RustCord {
             account_menu: None,
             accounts,
             larp: crate::larp::Larp::load(),
+            fake: crate::fake::Fake::load(),
+            fake_fp: 0,
+            fun: crate::fun::Fun::load(),
             account: None,
             token: None,
             session: 0,
@@ -1617,6 +1628,11 @@ impl RustCord {
                 self.handle_event(e);
             }
         }
+        // Fake conversations and RustyAI: their answers land here, because a
+        // provider's reply arrives as an ordinary API result and nothing else asks
+        // for it. Cheap when there is nothing pending (`api_take` checks a map).
+        self.install_fakes();
+        self.fake_tick();
     }
 
     fn handle_event(&mut self, event: Event) {
@@ -3409,6 +3425,14 @@ impl RustCord {
                     cm.has_more = true;
                 }
             }
+            // A fake conversation is filled in by `install_fakes`, from
+            // fake.json. Discord has never heard of its id, so asking would
+            // error in the middle of a chat that looks perfectly ordinary.
+            if self.fake.is_fake(channel) {
+                cm.loaded = true;
+                cm.has_more = false;
+                return;
+            }
             cm.loading = true;
             self.backend.send(Command::FetchMessages { channel, before: None });
         }
@@ -3457,6 +3481,10 @@ impl RustCord {
             return;
         }
         let before = cm.list.first().map(|m| m.id);
+        if self.fake.is_fake(channel) {
+            cm.has_more = false;
+            return;
+        }
         cm.loading = true;
         cm.error = None;
         self.backend.send(Command::FetchMessages { channel, before });
@@ -3483,6 +3511,7 @@ impl RustCord {
 
     pub fn send_message(&mut self, channel: Id, content: String) {
         let Some(me) = self.store.me.clone() else { return };
+        self.fun.boom();
         // Talking in a channel catches you up (no more bar or NEW line).
         if self.new_since.is_some_and(|n| n.channel == channel) {
             self.new_since = None;
@@ -3550,7 +3579,137 @@ impl RustCord {
         self.last_typing_sent = None;
         // (Counts towards Frequently Used, as Discord counts emoji you send.)
         self.track_emoji(crate::ui::emoji_frecency::keys_in_text(&out.content), false);
+        // A fake conversation: what was just written belongs to fake.json, and
+        // nothing of it is sent to Discord. `them` answers on its own schedule
+        // below (canned lines, or the model).
+        if self.fake.is_fake(channel) {
+            if let Some(f) = self.fake.get_mut(self.fake_slot_of(channel)) {
+                let turn = f.log.len() as u64;
+                f.log.push(crate::fake::FakeMsg { turn, them: false, text: out.content.clone(), at: chrono::Utc::now().to_rfc3339() });
+                f.log.push(crate::fake::FakeMsg { turn: turn + 1, them: true, text: String::new(), at: chrono::Utc::now().to_rfc3339() });
+                f.log.last_mut().map(|m| m.turn = turn + 1);
+                self.fake.save();
+                self.answer_fake(channel);
+            }
+            return;
+        }
         self.backend.send(Command::Send(out));
+    }
+
+    /// Which fake conversation a channel id belongs to.
+    pub(crate) fn fake_slot_of(&self, channel: Id) -> usize {
+        self.fake.list.iter().find(|f| f.id() == channel).map(|f| f.slot).unwrap_or(usize::MAX)
+    }
+
+    /// Let the other side of a fake conversation answer: its canned line, or a
+    /// request to the model when it is an AI one.
+    pub(crate) fn answer_fake(&mut self, channel: Id) {
+        let slot = self.fake_slot_of(channel);
+        if self.fake.get(slot).is_some_and(|f| f.ai) {
+            self.ask_ai(channel);
+            return;
+        }
+        // One borrow to take the line, another to write it: `save` and
+        // `install_fakes` need the app themselves.
+        let line = self.fake.get_mut(slot).and_then(|f| f.take_reply());
+        let Some(line) = line else { return };
+        if let Some(f) = self.fake.get_mut(slot) {
+            if let Some(last) = f.log.last_mut() {
+                last.text = line;
+            }
+        }
+        self.fake.save();
+        self.install_fakes();
+    }
+
+    /// Send the AI conversation to its provider. The key goes to that provider
+    /// and nowhere else; Discord's token is not attached to this request at all
+    /// (see `Command::External`).
+    pub(crate) fn ask_ai(&mut self, channel: Id) {
+        let slot = self.fake_slot_of(channel);
+        let chat = self.fake.list.iter().find(|f| f.slot == slot).cloned();
+        let Some(dm) = chat else { return };
+        let mounted = dm.ai;
+        let Some(cid) = self.fake.chats.iter().find(|c| c.mounted == Some(slot)).cloned() else {
+            self.fake.notice = "This AI conversation has no chat to send.".into();
+            return;
+        };
+        if mounted {
+            let Some((url, headers, body)) = self.fake.request(&cid) else { self.install_fakes(); return };
+            let tag = format!("ai:{slot}");
+            self.api_results.remove(&tag);
+            self.api_pending.insert(tag.clone());
+            self.fake.busy = true;
+            self.backend.send(crate::backend::Command::External { tag, method: reqwest::Method::POST, url, headers, body: Some(body) });
+        }
+        self.install_fakes();
+    }
+
+    /// Put the fake conversations into the store, so the DM list, the chat view
+    /// and the profile are the ordinary code paths rather than a special case.
+    /// Cheap when nothing changed: it compares the transcript's length first.
+    pub(crate) fn install_fakes(&mut self) {
+        let Some(me) = self.store.me.clone() else { return };
+        let fp = fake_fingerprint(&self.fake.list, me.id);
+        if fp == self.fake_fp {
+            return;
+        }
+        self.fake_fp = fp;
+        for dm in self.fake.list.clone() {
+            let id = dm.id();
+            let user = dm.user(id);
+            self.store.users.insert(id, user.clone());
+            self.store.channels.insert(id, dm.channel());
+            let mut cm = crate::store::ChannelMessages::default();
+            cm.loaded = true;
+            cm.has_more = false;
+            // Where it was read to, kept so an edit doesn't mark it unread again.
+            if let Some(old) = self.store.messages.get(&id) {
+                cm.viewed = old.viewed;
+            }
+            for m in &dm.log {
+                if m.text.trim().is_empty() {
+                    continue;
+                }
+                cm.list.push(m.message(id, &me, &user));
+            }
+            let turns = dm.log.len() as u64;
+            cm.list.sort_by_key(|m| m.id);
+            let _ = turns;
+            self.store.messages.insert(id, cm);
+        }
+    }
+
+    /// The AI answer that came back, into the transcript. Whatever the provider
+    /// said, including its own error text, is shown as the message so a refusal
+    /// is visible instead of the chat silently doing nothing.
+    pub(crate) fn collect_ai(&mut self) {
+        let tags: Vec<String> = self.fake.list.iter().filter(|f| f.ai).map(|f| format!("ai:{}", f.slot)).collect();
+        for tag in tags {
+            let Some(res) = self.api_take(&tag) else { continue };
+            self.fake.busy = false;
+            self.api_pending.remove(&tag);
+            let slot = tag.trim_start_matches("ai:").parse::<usize>().unwrap_or(usize::MAX);
+            let text = match res {
+                Ok(v) => {
+                    let provider = self.fake.provider;
+                    let body = v.get("body").cloned().unwrap_or(serde_json::Value::Null);
+                    crate::fake::Fake::parse_reply(provider, &body).unwrap_or_else(|| match v["status"].as_u64() {
+                        Some(401) | Some(403) => "That key wasn't accepted, or the model isn't on the plan.".to_string(),
+                        Some(s) if s >= 400 => format!("The provider answered {s}."),
+                        _ => "No answer came back.".to_string(),
+                    })
+                }
+                Err(e) => format!("Couldn't reach the provider: {e}"),
+            };
+            if let Some(f) = self.fake.get_mut(slot) {
+                if let Some(last) = f.log.last_mut() {
+                    last.text = text;
+                }
+            }
+            self.fake.save();
+            self.install_fakes();
+        }
     }
 
     pub fn maybe_send_typing(&mut self, channel: Id) {
@@ -4978,4 +5137,20 @@ pub(crate) fn as_discord_spells(mut emoji: ReactionEmoji) -> ReactionEmoji {
         }
     }
     emoji
+}
+
+/// Everything that would change what a fake conversation looks like in the store,
+/// in one number. Cheap: eight conversations of a few hundred characters each.
+fn fake_fingerprint(list: &[crate::fake::FakeDm], me: discord::model::Id) -> u64 {
+    let mut h = me.0;
+    for f in list {
+        let mut g = h;
+        for b in f.name.bytes().chain(f.username.bytes()).chain(f.avatar.bytes()).chain(f.banner.bytes()).chain(f.pronouns.bytes()).chain(f.bio.bytes()).chain(f.badges.iter().flat_map(|x| x.bytes())).chain(f.log.iter().flat_map(|m| m.text.bytes().chain(std::iter::once(m.turn as u8)))) {
+            g = g.wrapping_mul(1000003) ^ b as u64;
+        }
+        g = g.wrapping_mul(31).wrapping_add(f.slot as u64);
+        g = g.wrapping_mul(31).wrapping_add(f.online as u64 + (f.ai as u64) * 2 + (f.badges.len() as u64) * 4 + (f.log.len() as u64) * 8);
+        h = g;
+    }
+    h
 }

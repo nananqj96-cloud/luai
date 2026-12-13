@@ -19,6 +19,7 @@ pub mod boosts;
 pub mod interactions;
 mod login;
 mod larp;
+mod fake;
 mod members;
 mod mentions;
 pub mod search;
@@ -317,6 +318,14 @@ impl RustCord {
     }
 
     pub fn main_ui(&mut self, ctx: &egui::Context) {
+        // Fun: the avatar funnel is a free function that knows nothing about the
+        // app, so the frame's effects are put where it can reach them. With Fun off
+        // nothing is stored, and every hook below costs one `any()` test.
+        if self.fun.any() {
+            ctx.data_mut(|d| d.insert_temp(egui::Id::new("fun"), std::sync::Arc::new(self.fun.clone())));
+        } else {
+            ctx.data_mut(|d| d.remove::<std::sync::Arc<crate::fun::Fun>>(egui::Id::new("fun")));
+        }
         let t = self.theme.clone();
         let start = std::time::Instant::now();
         let fill = |c: Color32| t.page(c);
@@ -475,6 +484,16 @@ impl RustCord {
                     self.chat_ui(ui)
                 }
             });
+        // Fun's overlay, above everything and under nothing: a foreground layer, so
+        // no effect can steal a click.
+        if self.fun.any() {
+            egui::Area::new(egui::Id::new("fun_overlay"))
+                .order(egui::Order::Foreground)
+                .interact(false)
+                .default_pos(Pos2::ZERO)
+                .show(ctx, |ui| self.fun.paint(ui, ctx));
+            ctx.request_repaint_after(Duration::from_millis(50));
+        }
         self.perf.add("chat", start);
 
         // The refreshed layout's content panel: hairline border with a rounded
@@ -2199,6 +2218,14 @@ pub fn paint_tag_chip(ui: &Ui, painter: &egui::Painter, left: f32, y: f32, tag: 
 
 /// Round avatar (image if available, otherwise a coloured initial).
 pub fn paint_avatar(ui: &Ui, rect: Rect, url: Option<String>, name: &str) {
+    // Settings → Fun can move a picture and draw a ring round it. The state is
+    // snapshotted once a frame at the top of `RustCord::update`, because this is a
+    // free function and the ~25 places that call it know nothing about Fun.
+    let (rect, ring) = ui
+        .ctx()
+        .data(|d| d.get_temp::<std::sync::Arc<crate::fun::Fun>>(egui::Id::new("fun")))
+        .map(|f| f.avatar(rect, name))
+        .unwrap_or((rect, None));
     let r = rect.width() / 2.0;
     match url {
         Some(url) => egui::Image::new(url).texture_options(SMOOTH).rounding(r).paint_at(ui, rect),
@@ -2213,6 +2240,9 @@ pub fn paint_avatar(ui: &Ui, rect: Rect, url: Option<String>, name: &str) {
                 Color32::WHITE,
             );
         }
+    }
+    if let Some(c) = ring {
+        ui.painter().circle_stroke(rect.center(), r + 1.5, Stroke::new(2.0_f32, c));
     }
 }
 

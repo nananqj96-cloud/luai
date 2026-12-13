@@ -412,6 +412,7 @@ impl Larp {
             if let Some(real) = self.real_profile.take() {
                 *p = real;
             }
+            self.apply_nitro(p);
             return;
         };
         if self.real_profile.is_none() {
@@ -443,6 +444,53 @@ impl Larp {
         p.badges = a.badges.iter().filter(|b| !b.id.is_empty()).map(|b| b.profile()).collect();
         p.guild_badges = Vec::new();
         p.premium_since = u.premium_type.map(|_| String::new());
+        self.apply_nitro(p);
+    }
+
+    /// LocalNitro: what the profile is made to show, whether or not one of the
+    /// larp accounts is worn. Discord keeps its own answer on everybody else's
+    /// card, and none of this is sent anywhere.
+    ///
+    /// This is where the theme, the banner and the collectibles are worn. Saving
+    /// them is not enough on its own: `PATCH /users/@me/profile` refuses a theme
+    /// or a banner for an account that doesn't pay for one, so the editor closed,
+    /// the reply came back unchanged, and the profile went straight back to plain
+    /// — which is why the picker looked empty rather than unlocked.
+    fn apply_nitro(&self, p: &mut UserProfile) {
+        if !self.nitro_on() {
+            return;
+        }
+        let l = &self.look;
+        let meta = p.user_profile.get_or_insert_with(Default::default);
+        if self.nitro.banner {
+            if let Some(b) = l.banner.as_deref().map(str::trim).filter(|b| !b.is_empty()) {
+                p.user.banner = Some(b.to_string());
+                meta.banner = Some(b.to_string());
+            }
+            if let Some(t) = l.theme.clone().filter(|t| t.len() >= 2) {
+                meta.theme_colors = Some(t);
+            }
+            if let Some(a) = l.accent {
+                p.user.accent_color = Some(a);
+                meta.accent_color = Some(a);
+            }
+        }
+        if self.nitro.collectibles {
+            // An effect named by its shop id is worn as Discord wears one (its
+            // picture is looked up by that id); one named by its asset is worn as
+            // a decoration, which needs nothing but the name.
+            if let Some(e) = l.effect.as_deref().map(str::trim).filter(|e| !e.is_empty()) {
+                let sku = e.parse::<u64>().ok().map(Id);
+                meta.profile_effect = Some(discord::model::ProfileEffectRef { id: sku.unwrap_or(Id(0)), sku_id: sku });
+                if let Some(s) = sku {
+                    meta.collectibles.get_or_insert_with(Vec::new).retain(|c| c.kind != 1);
+                    meta.collectibles.get_or_insert_with(Vec::new).push(discord::model::ProfileCollectible { sku_id: s, kind: 1 });
+                }
+            }
+            if let Some(d) = l.decoration.as_deref().map(str::trim).filter(|d| !d.is_empty()) {
+                p.avatar_decoration_data = Some(discord::model::AvatarDecoration { asset: d.to_string(), sku_id: Some(Id(0)) });
+            }
+        }
     }
 
     /// LocalNitro's cosmetics onto the session user, so the account menu, the

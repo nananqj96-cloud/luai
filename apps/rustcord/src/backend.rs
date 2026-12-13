@@ -168,6 +168,13 @@ pub enum Command {
     /// `Api` with Discord's `X-Context-Properties` (`context` as base64
     /// JSON), as Discord's client sends with joining a server.
     ApiContext { tag: String, method: reqwest::Method, path: String, body: Option<serde_json::Value>, context: serde_json::Value },
+    /// A POST/GET to a host that is **not** Discord: the AI providers in
+    /// `crate::fake`. `url` must be https, `headers` carries that provider's own
+    /// key, and the Discord token is never attached (this does not go through
+    /// `http`, which signs everything as Discord). Answered as `Event::Api` under
+    /// `tag` with `{"status": …, "body": …}`, so the UI side is the same
+    /// `api_take(tag)` it already uses everywhere.
+    External { tag: String, method: reqwest::Method, url: String, headers: Vec<(String, String)>, body: Option<serde_json::Value> },
     /// [`Command::Api`] again, with the captcha the person solved for it.
     ApiSolved { tag: String, method: reqwest::Method, path: String, body: serde_json::Value, captcha: discord::model::CaptchaAnswer },
     /// A multipart POST (stickers, soundboard sounds): text fields plus one
@@ -1574,6 +1581,33 @@ async fn run(mut rx: UnboundedReceiver<Command>, base: Emitter) {
                 let (http, em) = (http.clone(), em.clone());
                 tokio::spawn(async move {
                     let result = http.store_files(channel, &uploads).await.map(serde_json::Value::Array).map_err(|e| format!("{e:#}"));
+                    em.emit(Event::Api { tag, result });
+                });
+            }
+            Command::External { tag, method, url, headers, body } => {
+                let em = em.clone();
+                tokio::spawn(async move {
+                    let result = (async {
+                        if !url.starts_with("https://") {
+                            return Err("only https:// endpoints are contacted with a key".to_string());
+                        }
+                        // One client per request is fine at this rate (a chat turn
+                        // or a catalog refresh), and it keeps this off Discord's
+                        // client, whose headers and proxy settings are Discord's.
+                        let client = reqwest::Client::builder().timeout(std::time::Duration::from_secs(120)).build().map_err(|e| format!("{e}"))?;
+                        let mut req = client.request(method, &url);
+                        for (name, value) in &headers {
+                            req = req.header(name.as_str(), value.as_str());
+                        }
+                        if let Some(body) = body {
+                            req = req.json(&body);
+                        }
+                        let resp = req.send().await.map_err(|e| format!("{e}"))?;
+                        let status = resp.status();
+                        let json = resp.text().await.ok().and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok());
+                        Ok(serde_json::json!({ "status": status.as_u16(), "body": json.unwrap_or(serde_json::Value::Null) }))
+                    })()
+                    .await;
                     em.emit(Event::Api { tag, result });
                 });
             }
