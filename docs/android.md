@@ -7,6 +7,34 @@ switched on here.
 An Android APK is not a `--target` flag away. RustCord would have to be
 **ported**, and the port is most of the app.
 
+## Measured, not assumed
+
+`.github/workflows/android-probe.yml` is a job that is allowed to fail: it runs
+
+```sh
+cargo check -p rustcord --target aarch64-linux-android   # against the runner's NDK
+```
+
+and posts what it finds. The result, on this fork's current code:
+
+```
+error: Either "game-activity" or "native-activity" must be enabled as features
+error[E0583]: file not found for module `activity_impl`
+error[E0425]: cannot find type `PointerImpl` / `PointersIterImpl`
+              `HistoricalPointerImpl` / `PointerHistoryIterImpl` in this scope
+```
+
+Six errors, and **none of them are in RustCord's code**. The build stops inside
+`android-activity` — the crate that turns a Rust program into an Android
+activity — because nothing has asked for one of its two activity back ends. That
+is the first item on the list below, and it is the honest summary of the whole
+situation: an APK needs an Android *application* around the program, and there
+isn't one. Everything else in this file is what that application would then have
+to replace.
+
+The job is not gating and never will be. It exists so this claim can be re-run
+rather than argued about.
+
 ## What the app already does
 
 * `eframe::run_native` (`apps/rustcord/src/main.rs`) — eframe *can* run on
