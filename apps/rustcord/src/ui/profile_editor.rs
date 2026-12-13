@@ -1064,7 +1064,16 @@ impl RustCord {
             }
         });
         let removed = (was_set || changed) && super::settings::secondary_button(ui, t, "Remove Style").clicked();
-        d.style = (!removed && (was_set || changed)).then_some(style);
+        let style = (!removed && (was_set || changed)).then_some(style);
+        d.style = style.clone();
+        // LocalNitro: keep it here too, and wear it from here. Discord's API
+        // only accepts a name style for an account that pays for one, so saving
+        // alone meant the picker closed, the request was refused, and the profile
+        // went straight back to plain — which is why it never appeared to work.
+        if self.larp.nitro_on() {
+            self.larp.look.style = style;
+            self.larp.save();
+        }
     }
 
     /// The decorations, effects or nameplates you own. Returns true once picked.
@@ -1128,9 +1137,21 @@ impl RustCord {
         let Some(pick) = pick else { return false };
         let d = &mut self.profile_editor.draft;
         match which {
-            Tile::Nameplate => d.nameplate = pick,
-            Tile::Effect => d.effect = pick,
-            _ => d.decoration = pick,
+            Tile::Nameplate => d.nameplate = pick.clone(),
+            Tile::Effect => d.effect = pick.clone(),
+            _ => d.decoration = pick.clone(),
+        }
+        // The same for a decoration, an effect and a nameplate: what Discord
+        // won't save for a free account is kept here and drawn by RustCord, so
+        // the tile isn't left empty.
+        if self.larp.nitro_on() {
+            let asset = pick.as_ref().map(|o| o.asset.clone());
+            match which {
+                Tile::Nameplate => self.larp.look.nameplate = asset.clone(),
+                Tile::Effect => self.larp.look.effect = asset.clone(),
+                _ => self.larp.look.decoration = asset,
+            }
+            self.larp.save();
         }
         true
     }

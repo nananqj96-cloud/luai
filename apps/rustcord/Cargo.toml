@@ -76,6 +76,13 @@ embed-resource = "2"
 flate2 = "1"
 serde_json = "1"
 
+# Android: winit's Android backend needs one of android-activity's two activity
+# implementations chosen, and nothing in the graph asked for one (the first error
+# the aarch64-linux-android build hits). `native-activity` is the one that works
+# without a Java/Unity activity subclass, i.e. the one a Rust-only build wants.
+# docs/android.md: this is step 1 of the port, not the port.
+[target.'cfg(target_os = "android")'.dependencies]
+android-activity = { version = "0.6", features = ["native-activity"] }
 [target.'cfg(target_os = "linux")'.dependencies]
 # The notification-area icon (StatusNotifierItem over D-Bus). Pure Rust: no
 # extra C library to install, unlike the AppIndicator bindings.

@@ -1,0 +1,135 @@
+# Android. The user asked for exactly two builds — Windows and Android — so this
+# is the Android one, and it is honest about what it is: the first real attempt at
+# a port, not a port that already works.
+#
+# docs/android.md lists what stands between RustCord and an APK. This job starts
+# paying it off, and reports every compiler error as a check annotation (the Actions
+# log is served from a host the sandbox this is developed in cannot reach).
+#
+# `continue-on-error`: RustCord's Windows/Linux/macOS builds must not depend on
+# this one finishing.
+name: Android build
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [arena/d52e7c87-luai]
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: never
+
+jobs:
+  apk:
+    runs-on: ubuntu-22.04
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: System libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends pkg-config cmake nasm clang libclang-dev python3
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
+
+      - name: Point the targets at the NDK
+        run: |
+          set -euo pipefail
+          ndk="${ANDROID_NDK_HOME:-$(ls -d /usr/local/lib/android/sdk/ndk/* | sort -V | tail -1)}"
+          echo "NDK: $ndk"
+          tool="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          test -x "$tool/aarch64-linux-android21-clang"
+          mkdir -p .cargo
+          for abi in aarch64-linux-android:21 armv7-linux-androideabi:21 x86_64-linux-android:21; do
+            t="${abi%%:*}"; api="${abi##*:}"
+            cc="$tool/${t}${api}-clang"
+            [ "$t" = armv7-linux-androideabi ] && cc="$tool/armv7a-linux-androideabi${api}-clang"
+            {
+              echo "[target.$t]"
+              echo "linker = \"$cc\""
+              echo "ar = \"$tool/llvm-ar\""
+              echo "rustflags = [\"-C\", \"link-arg=-lbinderfs\", \"-C\", \"link-arg=-Wl,--allow-multiple-definition\"]"
+            } >> .cargo/config.toml
+            up="$(echo "$t" | tr 'a-z-' 'A-Z_')"
+            echo "CC_${up}=$cc" >> "$GITHUB_ENV"
+            echo "CXX_${up}=$tool/${t}${api}-clang++" >> "$GITHUB_ENV"
+            echo "AR_${up}=$tool/llvm-ar" >> "$GITHUB_ENV"
+          done
+          echo "ANDROID_NDK_HOME=$ndk" >> "$GITHUB_ENV"
+          echo "CARGO_TARGET_DIR=$PWD/target-android" >> "$GITHUB_ENV"
+
+      - name: Compile for aarch64-linux-android
+        # `--locked` is not used: this fork adds android-activity's activity
+        # feature, so the lock file is resolved fresh here and committed once the
+        # port settles.
+        run: |
+          set +e
+          cargo build -p rustcord --target aarch64-linux-android --release --message-format=json > a.json 2> a.err
+          code=$?
+          set -e
+          python3 .github/workflows/report-errors.py a.json
+          echo "--- crates still standing in the way ---"
+          python3 - <<'PY'
+          import json, collections
+          seen = collections.Counter()
+          for line in open('a.json', encoding='utf-8', errors='replace'):
+              line = line.strip()
+              if not line.startswith('{'):
+                  continue
+              try:
+                  m = json.loads(line)
+              except ValueError:
+                  continue
+              if m.get('reason') == 'compiler-message' and (m.get('message') or {}).get('level') == 'error':
+                  seen[((m.get('target') or {}).get('name')) or '?'] += 1
+              if m.get('reason') == 'build-script-executed' and not (m.get('message') or {}).get('success', True):
+                  seen['build-script:' + str(((m.get('package_id') or {}).get('source') or '?'))] += 1
+          print('::notice::' + (', '.join(f'{n} ({c})' for n, c in seen.most_common(12)) if seen else 'no rustc errors: something else stopped it'))
+          PY
+          grep -E "^error|failed to run custom build command" a.err | head -15 | sed 's/^/::error::/' || true
+          ls -la target-android/aarch64-linux-android/release/librustcord.so 2>/dev/null || echo "no librustcord.so yet"
+          exit $code
+
+      - name: Package an APK
+        # Only reached if the library actually built. cargo-apk writes the
+        # AndroidManifest, drops the .so into lib/<abi>/, and signs a debug APK.
+        if: success()
+        run: |
+          set -euo pipefail
+          cargo install cargo-apk --locked
+          python3 - <<'PY'
+          p = 'apps/rustcord/Cargo.toml'
+          s = open(p).read()
+          if '[package.metadata.android]' not in s:
+              s += """
+[package.metadata.android]
+package = "dev.rustcord.app"
+label = "RustCord"
+build_targets = ["aarch64-linux-android"]
+
+[package.metadata.android.sdk]
+target_sdk_version = 34
+
+[package.metadata.android.application]
+intent_filter_action = android.intent.action.MAIN
+theme = "@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen"
+"""
+              open(p, 'w').write(s)
+          PY
+          cargo apk build -p rustcord --release -t aarch64-linux-android
+          find . -name '*.apk'
+
+      - uses: actions/upload-artifact@v7
+        if: success()
+        with:
+          name: RustCord-android-arm64
+          path: |
+            **/*.apk
+            target-android/aarch64-linux-android/release/librustcord.so

@@ -17,7 +17,8 @@
 //! using a client that is not Discord's breaks their own rules, and RustCord
 //! says so before any of it does anything.
 
-use discord::model::{Id, ProfileBadge, User};
+use crate::ui::badges::BadgeInfo;
+use discord::model::{DisplayNameStyle, Id, ProfileBadge, User, UserProfile};
 use serde::{Deserialize, Serialize};
 
 const FILE: &str = "larp.json";
@@ -168,6 +169,11 @@ impl LarpAccount {
             username: if self.username.trim().is_empty() { "larp".to_string() } else { self.username.clone() },
             global_name: (!self.display.trim().is_empty()).then(|| self.display.clone()),
             avatar: None,
+            // Discord picks its default avatar from the legacy discriminator
+            // (`d % 5`), and index 0 is its blurple one. A larp account has no
+            // picture by design, so it asks for that one rather than leaving it
+            // to be hashed out of a reserved id, which came up yellow.
+            discriminator: Some("5".to_string()),
             premium_type: self.nitro.then_some(2),
             banner: self.banner_url.as_str().strip_prefix("https://").map(|_| self.banner_url.clone()),
             accent_color: self.accent,
@@ -204,10 +210,24 @@ pub struct Larp {
     pub tos_accepted: bool,
     /// A counter for `larp-<n>` keys, so a deleted account's key is not reused.
     pub next: u32,
+    /// LocalNitro's own copy of the cosmetics Discord won't save for a free
+    /// account (see [`Look`]).
+    pub look: Look,
     /// Not saved: `store.me` as it was before a larp account was worn, so
     /// taking it off can put the real one back.
     #[serde(skip, default)]
     real: Option<User>,
+    /// Not saved: the same for the cached "my profile" reply. The profile card
+    /// is drawn from Discord's `/users/{id}` answer rather than from the session
+    /// user, so without this a larp shows the real bio and pronouns.
+    #[serde(skip, default)]
+    real_profile: Option<UserProfile>,
+    /// Not saved: where you were looking when a larp account was put on, so
+    /// taking it off can put the open channel back. Wearing one hides the
+    /// conversations that belong to the real account, so nothing may stay on
+    /// screen from them.
+    #[serde(skip, default)]
+    pub view: Option<(Option<Id>, Option<Id>, bool)>,
     /// Not saved either: what the pages have open.
     #[serde(skip, default)]
     pub ui_edit: Option<String>,
@@ -230,6 +250,22 @@ pub struct Larp {
     /// The Terms of Service notice is on screen.
     #[serde(skip, default)]
     pub notice_open: bool,
+}
+
+/// What LocalNitro keeps for itself because the API answers for the account
+/// you really have: a name style, a banner, a decoration. Discord refuses to
+/// save these for a free account, so they are stored here and RustCord draws
+/// them — on this PC, for you, and for nobody else.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Look {
+    pub style: Option<DisplayNameStyle>,
+    pub banner: Option<String>,
+    pub accent: Option<u32>,
+    pub decoration: Option<String>,
+    pub effect: Option<String>,
+    pub nameplate: Option<String>,
+    pub theme: Option<Vec<u32>>,
 }
 
 impl Larp {
@@ -297,6 +333,121 @@ impl Larp {
         match self.active_account() {
             Some(a) => a.badges.clone(),
             None => self.badges.clone(),
+        }
+    }
+
+    /// Put this program's forgeries on Discord's own badge list, the way the
+    /// "Your badges" page and a profile row read it.
+    ///
+    /// A forged badge whose id the API already listed is *promoted* to earned
+    /// there rather than added a second time: that keeps Discord's real name,
+    /// description and artwork and moves it into the page's earned column, which
+    /// is the whole point. Only a badge the list doesn't have (a retired one, a
+    /// hand-typed key) is appended as an invention of ours.
+    pub fn apply_to_list(&self, all: &mut Vec<BadgeInfo>) {
+        if !self.ready() {
+            return;
+        }
+        for b in self.extra_infos() {
+            if b.id.is_empty() {
+                continue;
+            }
+            let hit = all.iter_mut().find(|x| x.id.to_string() == b.id || x.tiers.iter().any(|t| t.key == b.id) || x.name.eq_ignore_ascii_case(&b.name));
+            match hit {
+                Some(x) => {
+                    x.owned = true;
+                    x.hidden = false;
+                    if x.icon.is_none() {
+                        x.icon = b.has_art().then(|| b.icon.clone());
+                    }
+                }
+                None => all.push(BadgeInfo::forged(&b)),
+            }
+        }
+    }
+
+    /// The cosmetics LocalNitro stands in for, onto a user (the session one, or
+    /// the one a profile reply carries). Only what has been chosen is written, so
+    /// an account's own real values survive.
+    fn apply_look(&self, u: &mut User) {
+        if !self.nitro_on() {
+            return;
+        }
+        let l = &self.look;
+        if l.style.is_some() {
+            u.display_name_styles = l.style.clone();
+        }
+        if l.banner.is_some() {
+            u.banner = l.banner.clone();
+        }
+        if l.accent.is_some() {
+            u.accent_color = l.accent;
+        }
+        if l.decoration.is_some() {
+            u.avatar_decoration_data = l.decoration.as_ref().map(|asset| discord::model::AvatarDecoration { asset: asset.clone(), sku_id: Some(Id(0)) });
+        }
+    }
+
+    /// Keep the cached "my profile" reply in step with what is being worn.
+    ///
+    /// The profile card is drawn from Discord's `/users/{id}` answer, not from
+    /// the session user, so a larp account put on with [`Larp::wear`] would leave
+    /// the real name, bio and pronouns on screen when you clicked your own
+    /// picture. This writes the persona over that reply, keeps the real one to
+    /// put back, and runs every frame because a reply that lands after the switch
+    /// (READY re-fetches the profile) would otherwise restore the real account.
+    pub fn sync_profile(&mut self, own: Option<&mut UserProfile>) {
+        let account = self.active_account().cloned();
+        let Some(p) = own else {
+            // No reply cached (yet): drop the stashed one so the next reply is
+            // dressed up when it arrives rather than left as it came from Discord.
+            if account.is_none() {
+                self.real_profile = None;
+            }
+            return;
+        };
+        let Some(a) = account.filter(|_| self.ready()) else {
+            if let Some(real) = self.real_profile.take() {
+                *p = real;
+            }
+            return;
+        };
+        if self.real_profile.is_none() {
+            self.real_profile = Some(p.clone());
+        }
+        // What the persona says, onto the reply's own user: its id stays, so
+        // unread counts and every store lookup still resolve.
+        let mut dressed = a.user(Id(0));
+        self.apply_look(&mut dressed);
+        let u = &mut p.user;
+        u.username.clone_from(&dressed.username);
+        u.global_name.clone_from(&dressed.global_name);
+        u.avatar.clone_from(&dressed.avatar);
+        u.discriminator.clone_from(&dressed.discriminator);
+        u.bio.clone_from(&dressed.bio);
+        u.banner.clone_from(&dressed.banner);
+        u.accent_color = dressed.accent_color;
+        u.premium_type = dressed.premium_type;
+        u.display_name_styles.clone_from(&dressed.display_name_styles);
+        u.avatar_decoration_data.clone_from(&dressed.avatar_decoration_data);
+        let meta = p.user_profile.get_or_insert_with(Default::default);
+        meta.bio.clone_from(&u.bio);
+        meta.accent_color = u.accent_color;
+        meta.banner = None;
+        if !a.pronouns.trim().is_empty() {
+            meta.pronouns = Some(a.pronouns.clone());
+        }
+        // A larp is a different person: its own badges, not yours.
+        p.badges = a.badges.iter().filter(|b| !b.id.is_empty()).map(|b| b.profile()).collect();
+        p.guild_badges = Vec::new();
+        p.premium_since = u.premium_type.map(|_| String::new());
+    }
+
+    /// LocalNitro's cosmetics onto the session user, so the account menu, the
+    /// member list and the title bar wear them too.
+    pub fn dress(&self, me: &mut Option<User>) {
+        if let Some(u) = me.as_mut() {
+            self.apply_look(u);
         }
     }
 

@@ -1055,16 +1055,23 @@ impl RustCord {
             let key = self.larp.accounts[i].key.clone();
             if self.larp.active.as_deref() == Some(key.as_str()) {
                 self.larp.unwear(&mut self.store.me);
+                // Where you were looking before it came off.
+                if let Some((g, c, f)) = self.larp.view.take() {
+                    (self.current_guild, self.current_channel, self.friends_open) = (g, c, f);
+                }
                 self.toast(crate::i18n::tr("Back to your own account."), false);
             } else {
                 self.larp.wear(&key, &mut self.store.me);
-                self.toast(crate::i18n::tr("Wearing a larp account: your direct messages are hidden."), false);
+                self.put_on_view();
             }
             return;
         }
         // A real switch takes off whatever larp account was being worn.
         if self.larp.active.is_some() {
             self.larp.unwear(&mut self.store.me);
+            if let Some((g, c, f)) = self.larp.view.take() {
+                (self.current_guild, self.current_channel, self.friends_open) = (g, c, f);
+            }
         }
         if self.account == Some(id) && self.screen == Screen::Main {
             return;
@@ -2427,6 +2434,7 @@ impl RustCord {
         // the real names and the cosmetics are re-applied to what READY gave.
         if self.larp.active.is_some() {
             self.larp.refresh(&mut self.store.me);
+            self.larp.dress(&mut self.store.me);
             return;
         }
         self.accounts.update(&me);
@@ -4828,6 +4836,10 @@ impl eframe::App for RustCord {
         self.settings_window(ctx);
         // The Terms of Service notice the larp pages open, above the settings window.
         self.larp_notice(ctx);
+        // What is being worn, onto the profile the cards are drawn from. Every
+        // frame: a profile reply landing after a switch would put the real
+        // account back on screen otherwise.
+        self.larp_sync();
         self.keyboard_combos_ui(ctx);
         self.request_log_ui(ctx);
         self.spam_warnings_ui(ctx);

@@ -14,6 +14,35 @@ use eframe::egui::{self, pos2, vec2, Align2, Color32, FontId, Frame, Margin, Ord
 use std::sync::Arc;
 
 impl RustCord {
+    /// Put on the persona's view: no channel and no server stays open, because
+    /// whatever was on screen belongs to the account you're really logged in as.
+    /// RustCord then shows what it shows for an account with nothing open, which
+    /// is Discord's own look for one with no conversations.
+    pub(crate) fn put_on_view(&mut self) {
+        if self.larp.view.is_none() {
+            self.larp.view = Some((self.current_guild, self.current_channel, self.friends_open));
+        }
+        (self.current_guild, self.current_channel) = (None, None);
+        self.friends_open = true;
+        self.toast(crate::i18n::tr("Now wearing a larp account."), false);
+    }
+
+    /// Keep the profile cards, the account menu and the switcher in step with
+    /// what is being worn, and with what LocalNitro stands in for.
+    pub(crate) fn larp_sync(&mut self) {
+        if !self.larp.ready() {
+            return;
+        }
+        if let Some(me) = self.store.me_id() {
+            if let Some(p) = self.profiles.get_mut(&(me, None)).and_then(|r| r.as_mut().ok()) {
+                self.larp.sync_profile(Some(p));
+            } else {
+                self.larp.sync_profile(None);
+            }
+        }
+        self.larp.dress(&mut self.store.me);
+    }
+
     // ---- BadgeForge -----------------------------------------------------------
 
     /// Every badge Discord's badge API describes, each with a switch. The ones
@@ -33,7 +62,7 @@ impl RustCord {
         };
         // Asking is what starts the fetch; the grid fills in a frame later,
         // from the same reply the "Your badges" window reads.
-        let catalog = self.badges_of(me).unwrap_or_default();
+        let catalog = self.badge_catalog(me).unwrap_or_default();
         let mut forged = self.larp.badges.clone();
         let mut search = self.larp.ui_search.clone();
         let changed = badge_grid(ui, t, &catalog, &mut forged, &mut search);
@@ -114,6 +143,24 @@ impl RustCord {
         }
 
         if master {
+            // The collectible pickers list what Discord says you own, which for a
+            // free account is nothing at all — so the tiles looked empty rather
+            // than unlocked. Here you can name the asset yourself, and RustCord
+            // wears it from larp.json.
+            super::settings::heading(ui, t, "Bring your own collectible");
+            super::settings::note(ui, t, "Discord's picker only lists what your account owns, and a free account owns nothing. Name the asset instead (the part of https://cdn.discordapp.com/avatar-decoration-presets/NAME.png before the .png) and RustCord wears it here.");
+            ui.add_space(8.0);
+            let mut deco = self.larp.look.decoration.clone().unwrap_or_default();
+            let mut eff = self.larp.look.effect.clone().unwrap_or_default();
+            field(ui, t, "Avatar decoration", &mut deco, "e.g. 4127024427878260872", 300);
+            field(ui, t, "Profile effect", &mut eff, "the effect's asset name", 300);
+            let clean = |s: &str| s.trim().trim_start_matches("https://").rsplit('/').next().unwrap_or("").trim_end_matches(".png").trim_end_matches(".gif").to_string();
+            if self.larp.look.decoration.as_deref().unwrap_or("") != deco || self.larp.look.effect.as_deref().unwrap_or("") != eff {
+                self.larp.look.decoration = (!clean(&deco).is_empty()).then(|| clean(&deco));
+                self.larp.look.effect = (!clean(&eff).is_empty()).then(|| clean(&eff));
+                self.larp.save();
+            }
+            ui.add_space(20.0);
             row_text(ui, t, "Upload limit", "What RustCord will let you attach. An upload past your account's real limit is stopped by the API.", ui.available_width(), false);
             ui.add_space(6.0);
             ui.horizontal(|ui| {
@@ -182,19 +229,13 @@ impl RustCord {
             if super::settings::secondary_button(ui, t, "Back to the list").clicked() {
                 self.larp.ui_edit = None;
             }
-            let label = if wearing { "Take it off" } else { "Wear this account" };
-            if super::settings::primary_button(ui, t, label).clicked() {
-                if wearing {
-                    self.larp.unwear(&mut self.store.me);
-                } else {
-                    self.larp.wear(&key, &mut self.store.me);
-                }
-            }
+            let _ = wearing;
             if ui.add(egui::Button::new(RichText::new(crate::i18n::tr("Delete")).size(14.0).color(t.danger)).frame(false)).clicked() {
                 self.larp.remove(&key);
                 self.larp.ui_edit = None;
             }
         });
+        super::settings::note(ui, t, "It's in \"Switch Accounts\" already — pick it there to become it, and pick your own name there to stop.");
         ui.add_space(20.0);
 
         // The picture, as Discord's own editor shows it: the round picture with
@@ -294,7 +335,7 @@ impl RustCord {
         ui.add_space(8.0);
         super::settings::heading(ui, t, "Badges");
         super::settings::note(ui, t, "Only this account wears these: a larp is a different person, so its row replaces your own badges rather than adding to them.");
-        let catalog = self.badges_of(self.store.me_id().unwrap_or_default()).unwrap_or_default();
+        let catalog = self.badge_catalog(self.store.me_id().unwrap_or_default()).unwrap_or_default();
         let mut picked = account.badges.clone();
         let mut search = self.larp.ui_search.clone();
         if badge_grid(ui, t, &catalog, &mut picked, &mut search) {
@@ -439,7 +480,7 @@ fn badge_grid(ui: &mut Ui, t: &Theme, catalog: &[BadgeInfo], worn: &mut Vec<Forg
         return false;
     }
     let needle = search.trim().to_lowercase();
-    let mut shown = catalog.iter().filter(|b| !b.hidden && (needle.is_empty() || b.name.to_lowercase().contains(&needle) || b.description.to_lowercase().contains(&needle) || b.id.to_string().contains(&needle))).collect::<Vec<_>>();
+    let mut shown = catalog.iter().filter(|b| needle.is_empty() || b.name.to_lowercase().contains(&needle) || b.description.to_lowercase().contains(&needle) || b.id.to_string().contains(&needle)).collect::<Vec<_>>();
     // The ones you haven't earned first: that's what this page is for.
     shown.sort_by_key(|b| !b.owned);
     ui.label(RichText::new(format!("{} badges · {} worn", shown.len(), worn.len())).size(13.0).color(t.text_muted));
@@ -532,7 +573,12 @@ fn badge_card(ui: &mut Ui, t: &Theme, b: &BadgeInfo, wide: f32, worn: &mut Vec<F
 pub(crate) fn paint_avatar(ui: &mut Ui, rect: Rect, a: &LarpAccount) -> bool {
     let r = rect.width() / 2.0;
     match a.avatar_url.as_str() {
-        "" => false,
+        // No picture of its own: Discord's blurple default (index 0), not the
+        // colour a name happens to hash to.
+        "" => {
+            super::paint_avatar(ui, rect, Some(a.user(crate::larp::larp_id(0)).avatar_or_default(128)), a.shown());
+            true
+        }
         url if url.starts_with("http://") || url.starts_with("https://") => {
             egui::Image::new(url.to_string()).rounding(r).paint_at(ui, rect);
             true

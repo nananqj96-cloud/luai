@@ -508,14 +508,21 @@ impl RustCord {
                 // else's is Discord's list untouched: none of this can be seen
                 // from outside this program.
                 if Some(user) == self.store.me_id() {
-                    for b in self.larp.extra_infos() {
-                        if !b.id.is_empty() && !all.iter().any(|x| x.id.to_string() == b.id) {
-                            all.push(BadgeInfo::forged(&b));
-                        }
-                    }
+                    self.larp.apply_to_list(&mut all);
                 }
                 Some(all)
             }
+            Err(_) => None,
+        }
+    }
+
+    /// Discord's own badge list, untouched: what BadgeForge's grid edits
+    /// against. `badges_of` above is the same list with this program's forgeries
+    /// on it, which is what a profile or the "Your badges" page should show but
+    /// would mark every switch as already earned.
+    pub fn badge_catalog(&self, user: Id) -> Option<Vec<BadgeInfo>> {
+        match self.api_results.get(&format!("badges:{user}"))? {
+            Ok(v) => Some(v["badges"].as_array().into_iter().flatten().filter_map(BadgeInfo::parse).collect()),
             Err(_) => None,
         }
     }
