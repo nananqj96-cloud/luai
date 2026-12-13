@@ -140,7 +140,7 @@ fn https(url: &str) -> Option<String> {
 }
 
 /// One fake conversation.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct FakeDm {
     /// Position in the list, which is what the reserved id is made from.
