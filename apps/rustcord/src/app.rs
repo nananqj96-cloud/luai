@@ -1033,9 +1033,9 @@ impl RustCord {
     /// keep it: otherwise the next start just asks for a login again (#62).
     fn keep_login(&mut self, id: Id, token: &str) {
         const NOT_KEPT: &str = if cfg!(target_os = "linux") {
-            "RustCord couldn't save your login, so you'll have to log in again next time. Turn on your desktop's keyring (KDE Wallet or GNOME Keyring) to keep it."
+            "Discord Rohie couldn't save your login, so you'll have to log in again next time. Turn on your desktop's keyring (KDE Wallet or GNOME Keyring) to keep it."
         } else {
-            "RustCord couldn't save your login in the system's credential store, so you'll have to log in again next time."
+            "Discord Rohie couldn't save your login in the system's credential store, so you'll have to log in again next time."
         };
         if !self.accounts.add(id, token) && !self.toasts.iter().any(|t| t.text == NOT_KEPT) {
             self.toast(NOT_KEPT, true);
@@ -1581,7 +1581,7 @@ impl RustCord {
         self.account_gone();
         let text = if fresh {
             log::warn!("login: Discord ended a login that started moments ago");
-            crate::i18n::tr("Discord ended this login moments after it started. Repeated logins can get an account flagged, so don't keep retrying. See issue #153 on RustCord's GitHub.").to_string()
+            crate::i18n::tr("Discord ended this login moments after it started. Repeated logins can get an account flagged, so don't keep retrying. See issue #153 on Discord Rohie's GitHub.").to_string()
         } else {
             match name {
                 Some(n) => crate::i18n::trf("Discord ended {name}'s session. Log in again.", &[("name", &n)]),
@@ -3325,6 +3325,15 @@ impl RustCord {
         if self.profiles.contains_key(&(user, guild)) || !self.profile_requested.insert((user, guild)) {
             return;
         }
+        // A fake person is not on Discord, so their card is written from fake.json:
+        // asking would answer 404 and the card would say so under a face that looks
+        // perfectly real.
+        if let Some(slot) = self.fake.slot_of_user(user) {
+            if let (Some(f), Some(me)) = (self.fake.get(slot).cloned(), self.store.me.clone()) {
+                self.profiles.insert((user, guild), Ok(f.profile(&me)));
+                return;
+            }
+        }
         self.backend.send(Command::FetchProfile { user, guild });
     }
 
@@ -3640,21 +3649,22 @@ impl RustCord {
     /// (see `Command::External`).
     pub(crate) fn ask_ai(&mut self, channel: Id) {
         let slot = self.fake_slot_of(channel);
-        let chat = self.fake.list.iter().find(|f| f.slot == slot).cloned();
-        let Some(dm) = chat else { return };
-        let mounted = dm.ai;
-        let Some(cid) = self.fake.chats.iter().find(|c| c.mounted == Some(slot)).cloned() else {
-            self.fake.notice = "This AI conversation has no chat to send.".into();
+        let Some(dm) = self.fake.get(slot).cloned() else { return };
+        if !dm.ai {
+            return;
+        }
+        // The transcript to send is the conversation's own, taken now: it is what
+        // the person just added to. `request_dm` builds it from there.
+        let Some((url, headers, body)) = self.fake.request_dm(&dm) else {
+            self.fake.save();
+            self.install_fakes();
             return;
         };
-        if mounted {
-            let Some((url, headers, body)) = self.fake.request(&cid) else { self.install_fakes(); return };
-            let tag = format!("ai:{slot}");
-            self.api_results.remove(&tag);
-            self.api_pending.insert(tag.clone());
-            self.fake.busy = true;
-            self.backend.send(crate::backend::Command::External { tag, method: reqwest::Method::POST, url, headers, body: Some(body) });
-        }
+        let tag = format!("ai:{slot}");
+        self.api_results.remove(&tag);
+        self.api_pending.insert(tag.clone());
+        self.fake.busy = true;
+        self.backend.send(crate::backend::Command::External { tag, method: reqwest::Method::POST, url, headers, body: Some(body) });
         self.install_fakes();
     }
 
@@ -3670,10 +3680,15 @@ impl RustCord {
         self.fake_fp = fp;
         for dm in self.fake.list.clone() {
             let id = dm.id();
-            let user = dm.user(id);
+            let person = dm.person_id();
+            let user = dm.user(person);
             self.store.users.insert(id, user.clone());
+            // Under their own id as well: the chat header, the member list and the
+            // profile card ask for the person, not for the channel.
+            self.store.users.insert(person, user.clone());
             self.store.channels.insert(id, dm.channel());
             let mut cm = crate::store::ChannelMessages::default();
+            let them = user.clone();
             cm.loaded = true;
             cm.has_more = false;
             // Where it was read to, kept so an edit doesn't mark it unread again.
@@ -3684,7 +3699,7 @@ impl RustCord {
                 if m.text.trim().is_empty() {
                     continue;
                 }
-                cm.list.push(m.message(id, &me, &user));
+                cm.list.push(m.message(id, &me, &them));
             }
             let turns = dm.log.len() as u64;
             cm.list.sort_by_key(|m| m.id);
@@ -5158,7 +5173,7 @@ fn fake_fingerprint(list: &[crate::fake::FakeDm], me: discord::model::Id) -> u64
     let mut h = me.0;
     for f in list {
         let mut g = h;
-        for b in f.name.bytes().chain(f.username.bytes()).chain(f.avatar.bytes()).chain(f.banner.bytes()).chain(f.pronouns.bytes()).chain(f.bio.bytes()).chain(f.badges.iter().flat_map(|x| x.bytes())).chain(f.log.iter().flat_map(|m| m.text.bytes().chain(std::iter::once(m.turn as u8)))) {
+        for b in f.name.bytes().chain(f.username.bytes()).chain(f.avatar.bytes()).chain(f.banner.bytes()).chain(f.since.bytes()).chain(f.pronouns.bytes()).chain(f.bio.bytes()).chain(f.badges.iter().flat_map(|x| x.bytes())).chain(f.log.iter().flat_map(|m| m.text.bytes().chain(std::iter::once(m.turn as u8)))) {
             g = g.wrapping_mul(1000003) ^ b as u64;
         }
         g = g.wrapping_mul(31).wrapping_add(f.slot as u64);

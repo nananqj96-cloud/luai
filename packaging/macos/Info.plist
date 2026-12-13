@@ -5,9 +5,9 @@
 <plist version="1.0">
 <dict>
     <key>CFBundleName</key>
-    <string>RustCord</string>
+    <string>Discord Rohie</string>
     <key>CFBundleDisplayName</key>
-    <string>RustCord</string>
+    <string>Discord Rohie</string>
     <key>CFBundleIdentifier</key>
     <string>dev.RustCord.RustCord</string>
     <key>CFBundleExecutable</key>

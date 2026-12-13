@@ -21,7 +21,7 @@
 //! provider: an AI request is made through `Command::External`, which carries
 //! its own headers and talks to one https host you chose.
 
-use discord::model::{channel_kind, Channel, Id, Message, User};
+use discord::model::{channel_kind, Channel, Id, Message, ProfileBadge, ProfileMember, ProfileMeta, User, UserProfile};
 use serde::{Deserialize, Serialize};
 
 const FILE: &str = "fake.json";
@@ -42,8 +42,31 @@ pub fn fake_id(i: usize) -> Id {
 /// The same trick for the messages inside a fake conversation: ids that a real
 /// message could never have, so the store's ordering and de-duplication still
 /// work when a fake DM is open beside real ones.
+///
+/// Ascending with the turn, because that is what a real snowflake does. The store
+/// sorts a transcript by id, oldest first, so ids that went *down* with each turn
+/// put your newest message at the top of the chat and the very first one at the
+/// bottom, which is what made a new message look like it had started a new chat.
 pub fn fake_msg_id(turn: u64) -> Id {
-    Id(u64::MAX - 1_000_000 - turn)
+    Id(u64::MAX - 1_000_000 + turn)
+}
+
+/// "Member Since" as the editor takes it: `2021-04-08`, `2021/04/08`, `8 Apr 2021`,
+/// `April 8, 2021`. None when it isn't a date, and the id stays a reserved one.
+fn since_ms(text: &str) -> Option<u64> {
+    let t = text.trim();
+    if t.is_empty() {
+        return None;
+    }
+    for fmt in ["%Y-%m-%d", "%Y/%m/%d", "%d/%m/%Y", "%d %b %Y", "%d %B %Y", "%b %d, %Y", "%B %d, %Y"] {
+        if let Ok(d) = chrono::NaiveDate::parse_from_str(t, fmt) {
+            let ms = d.and_hms_opt(12, 0, 0).map(|dt| dt.and_utc().timestamp_ms()).unwrap_or(0);
+            if ms > 0 {
+                return Some(ms as u64);
+            }
+        }
+    }
+    None
 }
 
 /// Which service answers. Every one of them speaks OpenAI's `/chat/completions`
@@ -150,7 +173,7 @@ impl Provider {
 /// Only https, as everywhere else in this app that sends a key somewhere.
 fn https(url: &str) -> Option<String> {
     let u = url.trim();
-    u.starts_with("https://").then(|| u.to_string())
+    (u.starts_with("https://") || u.starts_with("bytes://")).then(|| u.to_string())
 }
 
 /// One fake conversation.
@@ -182,6 +205,10 @@ pub struct FakeDm {
     pub next: usize,
     /// Answered by the AI instead of the list above.
     pub ai: bool,
+    /// "Member Since", typed however they like (2016-01-04, 4 March 2016, ...).
+    /// It decides the person's id, which is where Discord's profile card reads
+    /// that date from, and it is what makes an account look old or new.
+    pub since: String,
     /// The transcript, oldest first. Rebuilt into the store on load and on open.
     pub log: Vec<FakeMsg>,
 }
@@ -202,6 +229,7 @@ impl Default for FakeDm {
             replies: Vec::new(),
             next: 0,
             ai: false,
+            since: String::new(),
             log: Vec::new(),
         }
     }
@@ -239,9 +267,61 @@ impl FakeDm {
             kind: channel_kind::DM,
             guild_id: None,
             name: None,
-            recipients: vec![self.user(id)],
+            // The person, under the id their profile card will open them by.
+            recipients: vec![self.user(self.person_id())],
             last_message_id: self.log.last().map(|m| fake_msg_id(m.turn)),
             is_message_request: false,
+            ..Default::default()
+        }
+    }
+
+    /// The other side's id. Discord's profile card reads "Member Since" out of the
+    /// snowflake, so a person made to have joined in 2021 needs an id that says
+    /// 2021 rather than a reserved one, which would read as the year 2153.
+    pub fn person_id(&self) -> Id {
+        match since_ms(&self.since) {
+            Some(ms) => Id(Id::from_timestamp_ms(ms).0 | ((self.slot as u64) & 0x3FF) | 1),
+            None => fake_id(self.slot),
+        }
+    }
+
+    /// The person as the profile card wants them, built here. Asking Discord would
+    /// answer 404 for an id it never issued, and the card would say
+    /// "Couldn't load the full profile" under a face that looks perfectly real.
+    pub fn profile(&self, me: &User) -> UserProfile {
+        let id = self.person_id();
+        let badges: Vec<ProfileBadge> = self
+            .badges
+            .iter()
+            .map(|b| b.trim())
+            .filter(|b| !b.is_empty())
+            .map(|b| ProfileBadge {
+                id: b.rsplit('/').next().unwrap_or(b).trim_end_matches(".png").to_string(),
+                description: String::new(),
+                icon: b.to_string(),
+                link: None,
+            })
+            .collect();
+        let joined = since_ms(&self.since).and_then(|ms| {
+            chrono::DateTime::<chrono::Utc>::from_timestamp_millis(ms as i64).map(|d| d.to_rfc3339())
+        });
+        let mut meta = ProfileMeta {
+            bio: (!self.bio.trim().is_empty()).then(|| self.bio.clone()),
+            pronouns: (!self.pronouns.trim().is_empty()).then(|| self.pronouns.clone()),
+            banner: https(&self.banner),
+            accent_color: self.accent,
+            theme_colors: self.accent.map(|a| vec![a, a]),
+            ..Default::default()
+        };
+        let _ = &mut meta;
+        UserProfile {
+            user: self.user(id),
+            user_profile: Some(meta),
+            guild_member: Some(ProfileMember { joined_at: joined, ..Default::default() }),
+            badges,
+            premium_since: Some(String::new()),
+            mutual_friends: vec![me.clone()],
+            mutual_friends_count: Some(1),
             ..Default::default()
         }
     }
@@ -346,6 +426,18 @@ pub struct Fake {
     /// A profile lookup asked for from the FakeConvos editor: (slot, user id).
     #[serde(skip, default)]
     pub pending_fetch: Option<(usize, Id)>,
+    /// Kept between frames so the fields actually take what is typed. A local
+    /// `String` made in the layout is thrown away every frame, so a character
+    /// appeared for one frame and vanished: the field looked untypeable.
+    #[serde(skip, default)]
+    pub ui_line: String,
+    #[serde(skip, default)]
+    pub ui_query: String,
+    #[serde(skip, default)]
+    pub ui_badge: String,
+    /// Which side the next transcript line is from (true: them).
+    #[serde(skip, default)]
+    pub ui_them: bool,
 }
 
 /// One provider's key.
@@ -379,7 +471,13 @@ impl Fake {
     /// Whether this channel id is one of ours: the fetch and send guards ask, so
     /// nothing about a fake conversation ever reaches Discord.
     pub fn is_fake(&self, id: Id) -> bool {
-        self.list.iter().any(|f| f.id() == id)
+        self.list.iter().any(|f| f.id() == id || f.person_id() == id)
+    }
+
+    /// Which conversation a person's id belongs to, so their profile can be served
+    /// from fake.json instead of asked of Discord.
+    pub fn slot_of_user(&self, id: Id) -> Option<usize> {
+        self.list.iter().find(|f| f.person_id() == id || f.id() == id).map(|f| f.slot)
     }
 
     pub fn get(&self, slot: usize) -> Option<&FakeDm> {
@@ -444,6 +542,22 @@ impl Fake {
     /// xKiro's docs are explicit that the API is stateless — the whole history is
     /// resent each turn — and that a long conversation therefore costs more per
     /// turn, so this stops at the last `MAX_TURNS` exchanges.
+    /// Ask the model to answer a fake conversation, from that conversation's own
+    /// transcript. This is what makes the DM carry on as a conversation: a stale
+    /// snapshot of the chat meant the provider was handed the same short history
+    /// every single turn and greeted you again each time.
+    pub fn request_dm(&mut self, dm: &FakeDm) -> Option<(String, Vec<(String, String)>, serde_json::Value)> {
+        let chat = AiChat {
+            id: 0,
+            title: dm.name.clone(),
+            personality: self.personality.clone(),
+            model: self.model.clone(),
+            log: dm.log.clone(),
+            mounted: Some(dm.slot),
+        };
+        self.request(&chat)
+    }
+
     pub fn history(chat: &AiChat, max_turns: usize) -> Vec<(String, String)> {
         let mut out = Vec::new();
         if !chat.personality.trim().is_empty() {

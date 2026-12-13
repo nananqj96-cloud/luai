@@ -432,13 +432,13 @@ pub fn rustcord_tier(joined: u64, now: u64) -> &'static str {
 }
 
 /// The RustCord badge as a Discord badge, for Discord's hover card:
-/// "RustCord", its tier, "User since 12/2/26".
+/// "Discord Rohie", its tier, "User since 12/2/26".
 fn rustcord_badge(m: &crate::registry::Membership, now: u64) -> BadgeInfo {
     let tier = rustcord_tier(m.joined, now).to_string();
     let since = crate::dates::local(m.joined as i64).map(|d| crate::dates::format(&d, crate::dates::Format::Date)).unwrap_or_default();
     BadgeInfo {
         id: RUSTCORD_BADGE,
-        name: "RustCord".into(),
+        name: "Discord Rohie".into(),
         info_label: crate::i18n::trf("User since {since}", &[("since", &since)]),
         big_icon: Some(RUSTCORD_ICON_URI.into()),
         owned: true,

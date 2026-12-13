@@ -185,7 +185,7 @@ mod linux {
             "rustcord".into()
         }
         fn title(&self) -> String {
-            "RustCord".into()
+            "Discord Rohie".into()
         }
         fn icon_pixmap(&self) -> Vec<ksni::Icon> {
             icon()
@@ -200,7 +200,7 @@ mod linux {
             // also offers Reset; its native message box asks first. There's
             // no confirmation dialog here yet, so it's left out.)
             vec![
-                StandardItem { label: "RustCord".into(), enabled: false, ..Default::default() }.into(),
+                StandardItem { label: "Discord Rohie".into(), enabled: false, ..Default::default() }.into(),
                 MenuItem::Separator,
                 StandardItem { label: crate::i18n::tr("Open RustCord").into(), activate: Box::new(|t: &mut Tray| t.send(TrayAction::Open)), ..Default::default() }.into(),
                 MenuItem::Separator,
@@ -1042,7 +1042,7 @@ mod win {
         nid.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP;
         nid.uCallbackMessage = WM_TRAY;
         nid.hIcon = tray_icon(icon);
-        let tip = wide("RustCord");
+        let tip = wide("Discord Rohie");
         for (i, c) in tip.iter().take(nid.szTip.len() - 1).enumerate() {
             nid.szTip[i] = *c;
         }
@@ -1063,7 +1063,7 @@ mod win {
             AppendMenuW(menu, flags, id, w.as_ptr());
         };
         let separator = || AppendMenuW(menu, MF_SEPARATOR, 0, std::ptr::null());
-        add(MF_STRING | MF_GRAYED, 0, "RustCord");
+        add(MF_STRING | MF_GRAYED, 0, "Discord Rohie");
         separator();
         add(MF_STRING, ID_OPEN, tr("Open RustCord"));
         if let Some(call) = call {

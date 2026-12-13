@@ -1,13 +1,15 @@
-//! Fun: ten visible, locally-applied effects (the Settings → Fun page).
+//! Fun: ten effects, drawn locally (the Settings → Fun page).
 //!
 //! Two hook points only: the avatar funnel (`ui::paint_avatar`) and one overlay
-//! painted above the chat panel. That is deliberate — an effect that reached into
-//! the message list, the member list and the settings page would be ten chances to
-//! break the layout, and these are none. With everything off, `any()` is false and
-//! neither hook does anything at all.
+//! layer above the app. An effect that reached into the message list, the member
+//! list and the settings page would be ten chances to break the layout, and these
+//! are none. With everything off, `any()` is false and neither hook does anything.
+//!
+//! They are meant to be *seen*, so each one moves: the particles have weight,
+//! twinkle and sway, the light follows the cursor, and the colours keep cycling.
 
 use crate::paths;
-use eframe::egui::{self, Align2, Color32, FontId, Painter, Pos2, Rect, Shape, Stroke, Vec2, vec2};
+use eframe::egui::{self, Align2, Color32, FontId, Pos2, Rect, Shape, Stroke, Vec2, vec2};
 use std::path::PathBuf;
 
 /// One effect. `key` is what the save file stores, so an effect can be added later
@@ -22,19 +24,20 @@ pub struct Feature {
 }
 
 pub const FEATURES: [Feature; 10] = [
-    Feature { key: "sparkles", title: "Cursor sparkles", desc: "The pointer leaves a trail of stars behind it.", where_to: "Move the mouse around." },
-    Feature { key: "rain", title: "Emoji rain", desc: "Emoji drift down the window, slowly, forever.", where_to: "Look at the middle of the screen." },
-    Feature { key: "confetti", title: "Confetti on send", desc: "A burst every time you send a message.", where_to: "Say something in any chat." },
-    Feature { key: "frame", title: "Frame wave", desc: "The window's edge runs through the colour wheel.", where_to: "Look at the edges of the window." },
-    Feature { key: "bar", title: "Rainbow bar", desc: "A spectrum slides along the bottom of the window.", where_to: "Look at the bottom edge." },
-    Feature { key: "vignette", title: "Corner glow", desc: "A soft light sits in the four corners.", where_to: "Look away from the middle." },
-    Feature { key: "tint", title: "Colour wash", desc: "The whole app lies under a very light colour that changes.", where_to: "Watch a grey label." },
-    Feature { key: "pulse", title: "Pulse avatars", desc: "Every picture breathes in and out.", where_to: "Look at anyone's face." },
-    Feature { key: "bounce", title: "Bounce avatars", desc: "Every picture hops, each out of step with the others.", where_to: "Look at the DM list." },
-    Feature { key: "ring", title: "Rainbow rings", desc: "A hue-cycling ring is drawn around every picture.", where_to: "Look at the member list." },
+    Feature { key: "sparkles", title: "Cursor sparkles", desc: "The pointer drags a trail of stars and glints behind it, each one shrinking as it fades.", where_to: "Move the mouse, slowly, then fast." },
+    Feature { key: "glow", title: "Cursor light", desc: "A soft coloured light rides under the pointer and follows it everywhere.", where_to: "Look at what's under your cursor." },
+    Feature { key: "rain", title: "Emoji rain", desc: "Emoji fall the height of the window, each drifting sideways as it goes.", where_to: "Watch the middle of the screen." },
+    Feature { key: "confetti", title: "Confetti on send", desc: "A throw of paper every time you send a message: it flies up, catches weight and tumbles out.", where_to: "Say something in any chat." },
+    Feature { key: "stars", title: "Shooting stars", desc: "Every second or so a streak crosses the window and fades behind it.", where_to: "Wait, and look up." },
+    Feature { key: "frame", title: "Frame wave", desc: "The window's edge runs round the colour wheel, with a glow outside it.", where_to: "Look at the edges." },
+    Feature { key: "aurora", title: "Aurora", desc: "Three wide bands of light sweep slowly across the app, like a sky.", where_to: "Look at anything for a few seconds." },
+    Feature { key: "bar", title: "Rainbow bar", desc: "A spectrum slides along the bottom edge, lit from above.", where_to: "Look at the bottom." },
+    Feature { key: "halo", title: "Neon avatars", desc: "Every picture sits in its own coloured light, and the colour keeps moving.", where_to: "Look at the member list." },
+    Feature { key: "ring", title: "Spinning rings", desc: "A ring of twelve hues turns around every face, out of step with the others.", where_to: "Look at the DM list, or at yourself." },
 ];
 
-#[derive(Clone, Debug)]
+/// A live particle. `spin` makes a rectangle tumble by changing how wide it is,
+/// which is the whole trick of paper in a 2D painter.
 struct P {
     pos: Pos2,
     vel: Vec2,
@@ -42,8 +45,11 @@ struct P {
     hue: f32,
     glyph: Option<&'static str>,
     size: f32,
+    spin: f32,
+    heavy: bool,
 }
 
+const SPARKS: [&str; 6] = ["✨", "⭐", "💫", "🌟", "✦", "🫧"];
 const RAIN: [&str; 12] = ["✨", "🌈", "⭐", "💫", "🎉", "🔥", "🌟", "💜", "🫧", "🎈", "🍩", "🦄"];
 
 #[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
@@ -52,13 +58,28 @@ pub struct Fun {
     #[serde(skip)]
     parts: Vec<P>,
     #[serde(skip)]
+    streaks: Vec<P>,
+    #[serde(skip)]
     last: f64,
     #[serde(skip)]
     now: f32,
     #[serde(skip)]
+    next_streak: f32,
+    #[serde(skip)]
     prev_mouse: Option<Pos2>,
     #[serde(skip)]
+    mouse: Option<Pos2>,
+    #[serde(skip)]
     burst: u32,
+}
+
+/// What the avatar funnel needs to know: where to draw the picture, and what to
+/// draw behind and around it.
+#[derive(Clone, Copy)]
+pub struct AvatarFx {
+    pub rect: Rect,
+    pub halo: Option<Color32>,
+    pub ring: Option<(Color32, f32)>,
 }
 
 impl Fun {
@@ -75,8 +96,8 @@ impl Fun {
 
     fn save(&self) {
         let Some(path) = Self::file() else { return };
-        // Only the switches are stored; the particles are a frame's business.
-        let keep = Fun { flags: self.flags.clone(), parts: Vec::new(), last: 0.0, now: 0.0, prev_mouse: None, burst: 0 };
+        // Only the switches are stored; the particles are one frame's business.
+        let keep = Fun { flags: self.flags.clone(), ..Default::default() };
         if let Ok(b) = serde_json::to_vec_pretty(&keep) {
             let _ = std::fs::create_dir_all(path.parent().expect("a config dir"));
             let tmp = path.with_extension("json.tmp");
@@ -101,12 +122,14 @@ impl Fun {
             self.flags.push(key.to_string());
         }
         self.parts.clear();
+        self.streaks.clear();
         self.save();
     }
 
     pub fn all_off(&mut self) {
         self.flags.clear();
         self.parts.clear();
+        self.streaks.clear();
         self.save();
     }
 
@@ -117,119 +140,186 @@ impl Fun {
         }
     }
 
-    fn spawn(&mut self, pos: Pos2, n: usize, up: bool) {
-        if self.parts.len() > 240 {
-            return;
+    fn push(&mut self, q: P) {
+        if self.parts.len() < 420 {
+            self.parts.push(q);
         }
+    }
+
+    fn throw(&mut self, at: Pos2, n: usize) {
         for _ in 0..n {
             let a = rand_f32() * std::f32::consts::TAU;
-            let sp = 40.0 + rand_f32() * 190.0;
-            self.parts.push(P {
-                pos,
-                vel: vec2(a.cos() * sp, if up { -(a.sin().abs() * sp + 120.0) } else { a.sin() * sp }),
+            let sp = 90.0 + rand_f32() * 340.0;
+            let glyph = (rand_f32() < 0.25).then(|| SPARKS[(rand_f32() * 6.0) as usize % 6]);
+            self.push(P {
+                pos: at,
+                vel: vec2(a.cos() * sp, a.sin() * sp - 220.0),
                 life: 1.0,
                 hue: rand_f32(),
-                glyph: Some(RAIN[(rand_f32() * 12.0) as usize % 12]),
-                size: 10.0 + rand_f32() * 11.0,
+                glyph,
+                size: 7.0 + rand_f32() * 11.0,
+                spin: rand_f32() * 6.0,
+                heavy: true,
             });
         }
     }
 
-    /// The overlay pass: advances the particles and paints everything, in a
-    /// hoverless layer above the app.
-    pub fn paint(&mut self, ui: &Painter, ctx: &egui::Context) {
+    /// The overlay pass: advances everything, then paints it.
+    pub fn paint(&mut self, p: &egui::Painter, ctx: &egui::Context) {
         if !self.any() {
             return;
         }
         let rect = ctx.screen_rect();
         let now = ctx.input(|i| i.time) as f32;
-        let dt = if self.last == 0.0 { 0.016_f32 } else { (f64::from(now - self.last as f32)).clamp(0.0, 0.1) as f32 };
+        let dt = if self.last == 0.0 { 0.016_f32 } else { f64::from((f64::from(now) - self.last).clamp(0.0, 0.08)) as f32 };
         self.last = f64::from(now);
         self.now = now;
 
+        // --- making particles ------------------------------------------------
+        self.mouse = ctx.pointer_hover_pos();
         if self.on("sparkles") {
-            // (egui's pointer state has no `position()`; the hover position is the
-            // one that means "where the cursor is".)
-            if let Some(mouse) = ctx.pointer_hover_pos() {
-                if self.prev_mouse.is_some_and(|prev| (mouse - prev).length() > 14.0) {
-                    self.spawn(mouse, 2, false);
+            if let (Some(m), Some(prev)) = (self.mouse, self.prev_mouse) {
+                let d = (m - prev).length();
+                if d > 6.0 {
+                    let n = ((d / 26.0) as usize).clamp(1, 4);
+                    for _ in 0..n {
+                        let glyph = (rand_f32() < 0.55).then(|| SPARKS[(rand_f32() * 6.0) as usize % 6]);
+                        self.push(P {
+                            pos: m.lerp(prev, rand_f32() * 0.6),
+                            vel: vec2((rand_f32() - 0.5) * 46.0, 12.0 + rand_f32() * 40.0),
+                            life: 0.7 + rand_f32() * 0.5,
+                            hue: rand_f32(),
+                            glyph,
+                            size: 8.0 + rand_f32() * 12.0,
+                            spin: rand_f32() * 6.0,
+                            heavy: false,
+                        });
+                    }
                 }
-                self.prev_mouse = Some(mouse);
-            } else {
-                self.prev_mouse = None;
             }
+            self.prev_mouse = self.mouse;
         } else {
             self.prev_mouse = None;
         }
-
-        if self.on("rain") && self.parts.len() < 90 && rand_f32() < 0.3 {
-            self.parts.push(P {
-                pos: Pos2::new(rect.left() + rand_f32() * rect.width(), rect.top() - 24.0),
-                vel: vec2((rand_f32() - 0.5) * 12.0, 30.0 + rand_f32() * 50.0),
-                life: 1.0,
+        if self.on("rain") && self.parts.len() < 130 && rand_f32() < 0.55 {
+            self.push(P {
+                pos: Pos2::new(rect.left() + rand_f32() * rect.width(), rect.top() - 26.0),
+                vel: vec2((rand_f32() - 0.5) * 18.0, 40.0 + rand_f32() * 70.0),
+                life: 1.4 + rand_f32() * 1.6,
                 hue: rand_f32(),
                 glyph: Some(RAIN[(rand_f32() * 12.0) as usize % 12]),
-                size: 15.0 + rand_f32() * 12.0,
+                size: 14.0 + rand_f32() * 16.0,
+                spin: rand_f32() * 6.28,
+                heavy: false,
             });
         }
-
         if self.burst > 0 {
             self.burst = 0;
-            self.spawn(Pos2::new(rect.center().x, rect.center().y - 60.0), 30, true);
+            self.throw(Pos2::new(rect.center().x, rect.bottom() - 120.0), 70);
+        }
+        if self.on("stars") && now as f32 > self.next_streak {
+            self.next_streak = now as f32 + 0.8 + rand_f32() * 1.6;
+            let from = Pos2::new(rect.left() + rand_f32() * rect.width() * 0.4, rect.top() + rand_f32() * rect.height() * 0.4);
+            let a = 0.5 + rand_f32() * 0.5;
+            let sp = 900.0 + rand_f32() * 700.0;
+            self.streaks.push(P { pos: from, vel: vec2(a.cos() * sp, a.sin() * sp * 0.45), life: 1.0, hue: rand_f32(), glyph: None, size: 3.0, spin: 0.0, heavy: false });
         }
 
-        // Read once, outside the loop: `self.on` borrows the app, and the loop
-        // below has `self.parts` borrowed mutably.
+        // --- moving them -----------------------------------------------------
         let raining = self.on("rain");
         for q in &mut self.parts {
             q.pos += q.vel * dt;
-            let rain = raining && q.size > 14.0;
-            q.vel.y += if rain { 6.0 } else { 260.0 } * dt;
-            q.life -= dt * if rain { 0.05 } else { 0.85 };
+            if q.heavy {
+                q.vel.y += 1250.0 * dt;
+                q.vel *= 0.995;
+                q.spin += dt * 7.0;
+                q.life -= dt * 0.55;
+            } else if q.glyph.is_some() && raining && q.size > 14.0 {
+                q.vel.x += (q.pos.y * 0.02 + q.spin).sin() * 26.0 * dt;
+                q.pos.x += (q.pos.y * 0.05 + q.spin).cos() * 12.0 * dt;
+                q.life -= dt * 0.22;
+            } else {
+                q.vel.y += 120.0 * dt;
+                q.vel *= 0.94;
+                q.size *= 1.0 - dt * 0.7;
+                q.life -= dt * 1.5;
+            }
         }
-        self.parts.retain(|q| q.life > 0.0 && q.pos.y < rect.bottom() + 60.0 && q.pos.x > rect.left() - 60.0 && q.pos.x < rect.right() + 60.0);
+        self.parts.retain(|q| q.life > 0.0 && q.size > 1.0 && q.pos.y < rect.bottom() + 80.0);
+        for s in &mut self.streaks {
+            s.pos += s.vel * dt;
+            s.life -= dt * 1.1;
+        }
+        self.streaks.retain(|s| s.life > 0.0 && s.pos.x < rect.right() + 60.0 && s.pos.y < rect.bottom() + 60.0);
 
-        let p = ui;
-        if self.on("vignette") {
-            for (i, c) in [rect.left_top(), rect.right_top(), rect.left_bottom(), rect.right_bottom()].iter().enumerate() {
-                let col = self.hue(i as f32 * 0.25, 0.7);
-                for r in (40..220).step_by(45) {
-                    let a = ((220 - r) as f32 / 220.0 * 40.0) as u8;
-                    p.circle_filled(*c, r as f32, Color32::from_rgba_premultiplied(col.r(), col.g(), col.b(), a));
+        // --- painting --------------------------------------------------------
+        if self.on("aurora") {
+            let t = self.now;
+            for (i, ph) in [0.0f32, 0.33, 0.66].into_iter().enumerate() {
+                let x = rect.left() + ((t * 0.06 + ph).rem_euclid(1.0)) * (rect.width() + rect.width() * 0.5) - rect.width() * 0.25;
+                let y = rect.top() + rect.height() * (0.28 + 0.34 * (t * 0.11 + i as f32 * 1.7).sin().abs());
+                let c = self.hue(ph, 0.7);
+                let r = rect.width() * 0.3;
+                for k in 0..6 {
+                    let rr = r * (1.0 - k as f32 * 0.14);
+                    p.circle_filled(Pos2::new(x, y + k as f32 * 6.0), rr, Color32::from_rgba_unmultiplied(c.r(), c.g(), c.b(), 9 - k as u8));
                 }
             }
         }
-        if self.on("tint") {
-            let c = self.hue(0.5, 0.5);
-            p.rect_filled(rect, 0.0, Color32::from_rgba_premultiplied(c.r(), c.g(), c.b(), 24));
+        if self.on("glow") {
+            if let Some(m) = self.mouse {
+                let c = self.hue(0.15, 0.75);
+                for (i, (rr, a)) in [(120.0f32, 8u8), (78.0, 12), (46.0, 16), (22.0, 22)].iter().enumerate() {
+                    let _ = i;
+                    p.circle_filled(m, *rr, Color32::from_rgba_unmultiplied(c.r(), c.g(), c.b(), *a));
+                }
+                p.circle_stroke(m, 6.0, Stroke::new(1.5_f32, Color32::from_rgba_unmultiplied(c.r(), c.g(), c.b(), 120)));
+            }
         }
         if self.on("frame") {
-            let steps = 40;
+            let steps = 64;
             for i in 0..steps {
                 let f = i as f32 / steps as f32;
                 let c = self.hue(f, 0.85);
                 let a = edge_point(rect, f);
                 let b = edge_point(rect, ((i + 1) as f32 / steps as f32).min(1.0));
-                p.add(Shape::line(vec![a, b], Stroke::new(3.0_f32, c)));
+                p.add(Shape::line(vec![a, b], Stroke::new(9.0_f32, Color32::from_rgba_unmultiplied(c.r(), c.g(), c.b(), 34))));
+                p.add(Shape::line(vec![a, b], Stroke::new(3.5_f32, c)));
             }
         }
         if self.on("bar") {
-            let w = rect.width() / 24.0;
-            for i in 0..24 {
-                let c = self.hue(i as f32 / 24.0, 0.85);
-                p.rect_filled(Rect::from_min_size(Pos2::new(rect.left() + i as f32 * w, rect.bottom() - 4.0), vec2(w + 1.0, 4.0)), 0.0, c);
+            let n = 30;
+            let w = rect.width() / n as f32;
+            let off = self.now * 0.25;
+            for i in 0..n {
+                let c = self.hue(i as f32 / n as f32 + off, 0.85);
+                let x = rect.left() + i as f32 * w;
+                p.rect_filled(Rect::from_min_size(Pos2::new(x, rect.bottom() - 5.0), vec2(w + 1.0, 5.0)), 0.0, c);
+                p.rect_filled(Rect::from_min_size(Pos2::new(x, rect.bottom() - 26.0), vec2(w + 1.0, 21.0)), 0.0, Color32::from_rgba_unmultiplied(c.r(), c.g(), c.b(), 26));
             }
         }
+        for s in &self.streaks {
+            let c = self.hue(s.hue, 0.6);
+            let dir = s.vel.normalize_or_zero();
+            for k in 0..10 {
+                let t = 1.0 - k as f32 / 10.0;
+                let pt = s.pos - dir * (k as f32 * 14.0);
+                p.circle_filled(pt, (3.5 * t).max(0.4), Color32::from_rgba_unmultiplied(c.r(), c.g(), c.b(), (200.0 * t * s.life) as u8));
+            }
+            p.circle_filled(s.pos, 3.0, Color32::WHITE.gamma_multiply(s.life));
+        }
         for q in &self.parts {
-            let a = (q.life.clamp(0.0, 1.0) * 255.0) as u8;
             let base = hsv(q.hue, 0.75, 1.0);
+            let a = (q.life.clamp(0.0, 1.0) * 255.0) as u8;
             let c = Color32::from_rgba_unmultiplied(base.r(), base.g(), base.b(), a);
             match q.glyph {
                 Some(g) => {
                     p.text(q.pos, Align2::CENTER_CENTER, g, FontId::proportional(q.size), c);
                 }
                 None => {
-                    p.circle_filled(q.pos, q.size / 4.0, c);
+                    let wide = (q.size * (0.25 + q.spin.sin().abs() * 0.75)).max(1.5);
+                    let r = Rect::from_center_size(q.pos, vec2(wide, q.size * 0.62));
+                    p.rect_filled(r, 1.0, c);
                 }
             }
         }
@@ -240,31 +330,24 @@ impl Fun {
         hsv((self.now * 0.11 + phase).rem_euclid(1.0), sat, 1.0)
     }
 
-    /// Avatar effects: the rect to draw in, and a ring colour to draw round it.
-    pub fn avatar(&self, rect: Rect, name: &str) -> (Rect, Option<Color32>) {
+    /// Avatar effects: the rect to draw in, a light behind it, and the ring to
+    /// turn around it (a base hue, and how far it has gone).
+    pub fn avatar(&self, rect: Rect, name: &str) -> AvatarFx {
         if !self.any() {
-            return (rect, None);
+            return AvatarFx { rect, halo: None, ring: None };
         }
         let h = name.bytes().fold(0u32, |a, b| a.wrapping_mul(31).wrapping_add(b as u32)) % 100;
         let ph = h as f32 / 100.0;
-        let mut r = rect;
-        if self.on("pulse") {
-            let k = 1.0 + 0.07 * (self.now * 2.6 + ph * 6.0).sin();
-            r = Rect::from_center_size(rect.center(), rect.size() * k);
+        AvatarFx {
+            rect,
+            halo: self.on("halo").then(|| self.hue(ph, 0.75)),
+            ring: self.on("ring").then(|| (self.hue(ph, 0.85), ph)),
         }
-        if self.on("bounce") {
-            let k = (self.now * 3.2 + ph * 6.28).sin().max(0.0);
-            r = r.translate(vec2(0.0, -k * rect.height() * 0.16));
-        }
-        (r, self.on("ring").then(|| self.hue(ph, 0.8)))
     }
 
-    /// The title-bar flair, so it is obvious something is switched on.
-    pub fn title_suffix(&self) -> String {
-        match self.flags.len() {
-            0 => String::new(),
-            n => format!("  ✦ {n} fun"),
-        }
+    /// A ring's twelve hues, turning.
+    pub fn ring_hues(&self, phase: f32) -> Vec<Color32> {
+        (0..12).map(|i| self.hue(phase + i as f32 / 12.0 + self.now * 0.08, 0.8)).collect()
     }
 }
 
@@ -288,8 +371,9 @@ fn edge_point(rect: Rect, t: f32) -> Pos2 {
 /// A float good enough for sparkles — deliberately not anything cryptographic.
 fn rand_f32() -> f32 {
     use std::time::{SystemTime, UNIX_EPOCH};
-    let n = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.subsec_nanos() as f64).unwrap_or(500_000_000.0);
-    ((n * 2654435761.0) % 1.0) as f32
+    let n = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.subsec_nanos()).unwrap_or(500_000_000);
+    let x = (n as u64).wrapping_mul(2654435761) >> 8;
+    (x as f32 / 16777216.0).fract()
 }
 
 fn hsv(h: f32, s: f32, v: f32) -> Color32 {

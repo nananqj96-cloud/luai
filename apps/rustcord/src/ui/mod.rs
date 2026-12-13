@@ -106,7 +106,7 @@ impl RustCord {
     pub fn title_bar(&mut self, ctx: &egui::Context) {
         let t = self.theme.clone();
         let location: Option<(Option<String>, String)> = match self.screen {
-            Screen::Login => Some((None, "RustCord".into())),
+            Screen::Login => Some((None, "Discord Rohie".into())),
             Screen::Main if self.discover.is_some() => Some((Some("discover:".into()), crate::i18n::tr("Discover").into())),
             Screen::Main => match self.current_guild {
                 Some(crate::app::FAVORITES) => Some((None, crate::i18n::tr("Favourites").into())),
@@ -120,6 +120,7 @@ impl RustCord {
                         (_, Some(StorePage::Nitro)) => (icon::NITRO, "Nitro"),
                         (_, Some(StorePage::Shop)) => (icon::SHOP, "Shop"),
                         (_, Some(StorePage::Quests)) => (icon::QUESTS, "Quests"),
+                        (_, Some(StorePage::RustyAI)) => (icon::STAR, "RustyAI"),
                         _ => (icon::FRIENDS, "Friends"),
                     };
                     Some((Some(format!("glyph:{glyph}")), crate::i18n::tr(title).into()))
@@ -2216,32 +2217,63 @@ pub fn paint_tag_chip(ui: &Ui, painter: &egui::Painter, left: f32, y: f32, tag: 
 }
 
 /// Round avatar (image if available, otherwise a coloured initial).
+///
+/// Settings → Fun hangs two effects off this one function, because every face in
+/// the app — the member list, the DM list, a message, a profile card — is drawn
+/// here. `Fun::avatar` answers with the rect to use plus, when a switch is on, the
+/// colours to draw behind and around it. With Fun off both are `None` and this is
+/// exactly what it has always done.
 pub fn paint_avatar(ui: &Ui, rect: Rect, url: Option<String>, name: &str) {
-    // Settings → Fun can move a picture and draw a ring round it. The state is
-    // snapshotted once a frame at the top of `RustCord::update`, because this is a
-    // free function and the ~25 places that call it know nothing about Fun.
-    let (rect, ring) = ui
-        .ctx()
-        .data(|d| d.get_temp::<std::sync::Arc<crate::fun::Fun>>(egui::Id::new("fun")))
+    let fun = ui.ctx().data(|d| d.get_temp::<std::sync::Arc<crate::fun::Fun>>(egui::Id::new("fun")));
+    let fx = fun
+        .as_deref()
         .map(|f| f.avatar(rect, name))
-        .unwrap_or((rect, None));
+        .unwrap_or(crate::fun::AvatarFx { rect, halo: None, ring: None });
+    let rect = fx.rect;
     let r = rect.width() / 2.0;
+    if let Some(c) = fx.halo {
+        // Light from behind, and a rim, so it reads as neon rather than a shadow.
+        let g = rect.width() * 0.13;
+        ui.painter().circle_filled(rect.center(), r + g, Color32::from_rgba_unmultiplied(c.r(), c.g(), c.b(), 30));
+        ui.painter().circle_filled(rect.center(), r + g * 0.5, Color32::from_rgba_unmultiplied(c.r(), c.g(), c.b(), 26));
+        ui.painter().circle_stroke(rect.center(), r + 1.0, Stroke::new(1.5_f32, Color32::from_rgba_unmultiplied(c.r(), c.g(), c.b(), 150)));
+    }
     match url {
-        Some(url) => egui::Image::new(url).texture_options(SMOOTH).rounding(r).paint_at(ui, rect),
+        Some(url) => avatar_image(ui, rect, r, &url),
         None => {
             ui.painter().circle_filled(rect.center(), r, color_for(name));
             let initial: String = name.chars().next().map(|c| c.to_uppercase().collect()).unwrap_or_default();
-            ui.painter().text(
-                rect.center(),
-                Align2::CENTER_CENTER,
-                initial,
-                FontId::proportional(rect.width() * 0.45),
-                Color32::WHITE,
-            );
+            ui.painter().text(rect.center(), Align2::CENTER_CENTER, initial, FontId::proportional(rect.width() * 0.45), Color32::WHITE);
         }
     }
-    if let Some(c) = ring {
-        ui.painter().circle_stroke(rect.center(), r + 1.5, Stroke::new(2.0_f32, c));
+    if let Some((base, ph)) = fx.ring {
+        // Twelve lights turning round the picture, each face out of step with the
+        // last, so a member list shimmers instead of blinking as one.
+        let dots = fun
+            .as_deref()
+            .map(|f| f.ring_hues(ph))
+            .unwrap_or_else(|| vec![base; 12]);
+        for (i, c) in dots.iter().enumerate() {
+            let a = std::f32::consts::TAU * (i as f32 / dots.len().max(1) as f32) - ph * 5.0;
+            let q = rect.center() + vec2(a.cos(), a.sin()) * (r + 3.0);
+            ui.painter().circle_filled(q, (rect.width() * 0.055).clamp(1.2, 2.6), *c);
+        }
+    }
+}
+
+/// Faces the app draws itself rather than downloading. A fake conversation can use
+/// one by putting its `bytes://` name in fake.json, which is how RustyAI gets a
+/// picture instead of a letter.
+const EMBEDDED_AVATARS: [(&str, &[u8]); 1] = [("bytes://rustyai.png", include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/assets/rustyai.png")))];
+
+/// An avatar from a link, or from the app's own assets.
+fn avatar_image(ui: &Ui, rect: Rect, r: f32, url: &str) {
+    match EMBEDDED_AVATARS.iter().find(|(u, _)| *u == url) {
+        Some((uri, bytes)) => egui::Image::new(egui::ImageSource::Bytes { uri: (*uri).into(), bytes: egui::load::Bytes::Static(bytes) })
+            .texture_options(SMOOTH)
+            .rounding(r)
+            .paint_at(ui, rect),
+        None => egui::Image::new(url).texture_options(SMOOTH).rounding(r).paint_at(ui, rect),
     }
 }
 

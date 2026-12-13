@@ -82,7 +82,7 @@ fn percent(v: f32) -> String {
 /// What a helper process is, from its program's name.
 fn describe(p: &ProcessInfo, main: bool) -> String {
     if main {
-        return "RustCord".into();
+        return "Discord Rohie".into();
     }
     match p.name.to_ascii_lowercase().as_str() {
         "msedgewebview2.exe" => crate::i18n::tr("Embedded browser (WebView2)").into(),

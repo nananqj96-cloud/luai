@@ -692,7 +692,7 @@ const NAV: &[(&str, &[Page])] = &[
         ],
     ),
     (
-        "RustCord",
+        "Discord Rohie",
         &[
             page(SettingsTab::Plugins, "Rencord Plugins", icon::PLUGIN, &[]),
             page(SettingsTab::Themes, "Themes", "appearance", &[]),
@@ -1679,7 +1679,7 @@ impl RustCord {
         self.proto_toggle(ui, t, &[19, 1], "Allow my voice to be recorded in Clips", "Allows your voice to be included when someone in the same voice channel uses Clips.", false, true, true);
         self.data_request(ui, t);
         // RustCord's own: the registry behind the RustCord badge.
-        subheading(ui, t, "RustCord");
+        subheading(ui, t, "Discord Rohie");
         let desc = if crate::registry::url().is_some() {
             "Shows other RustCord users a RustCord badge on your profile, with how long you've used RustCord and whether you're on it now (not while you're Invisible), and shows you theirs. While on, RustCord tells RustCord's registry server every few minutes that you're using it, and asks it about the profiles you open; the server sees your IP address and a hash of your user ID, which anyone who knows your ID can work out. While off, RustCord doesn't contact it at all."
         } else {
@@ -1865,7 +1865,7 @@ impl RustCord {
             self.prefs.desktop_notifications = v;
             self.save_prefs();
             if v {
-                crate::tray::notify("RustCord", crate::i18n::tr("Notifications are on."));
+                crate::tray::notify("Discord Rohie", crate::i18n::tr("Notifications are on."));
             }
         }
         // (Discord's desktop app offers it on Windows only.)
