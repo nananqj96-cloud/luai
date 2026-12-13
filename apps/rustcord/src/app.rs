@@ -3363,7 +3363,12 @@ impl RustCord {
         }
         if let Some(msg) = self.store.mark_read(ch) {
             self.last_ack = Some(Instant::now());
-            self.backend.send(Command::Ack { channel: ch, msg });
+            // A fake conversation isn't a channel Discord has ever heard of, so
+            // there is no read state to move there: the ack would only come back
+            // as an error in the middle of a chat that looks perfectly ordinary.
+            if !self.fake.is_fake(ch) {
+                self.backend.send(Command::Ack { channel: ch, msg });
+            }
         }
     }
 
@@ -3403,7 +3408,12 @@ impl RustCord {
         }
         if let Some(msg) = self.store.mark_read(ch) {
             self.last_ack = Some(Instant::now());
-            self.backend.send(Command::Ack { channel: ch, msg });
+            // A fake conversation isn't a channel Discord has ever heard of, so
+            // there is no read state to move there: the ack would only come back
+            // as an error in the middle of a chat that looks perfectly ordinary.
+            if !self.fake.is_fake(ch) {
+                self.backend.send(Command::Ack { channel: ch, msg });
+            }
         }
     }
 
@@ -3723,7 +3733,7 @@ impl RustCord {
             return;
         }
         self.last_typing_sent = Some((channel, Instant::now()));
-        if self.rencord.typing(channel) {
+        if self.rencord.typing(channel) && !self.fake.is_fake(channel) {
             self.backend.send(Command::Typing(channel));
         }
     }
