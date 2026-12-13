@@ -887,6 +887,144 @@ impl RustCord {
     }
 }
 
+// ---- Settings → ClientFlood -------------------------------------------------
+
+impl RustCord {
+    pub(crate) fn clientflood_tab(&mut self, ui: &mut Ui, t: &Theme) {
+        super::settings::heading(ui, t, "ClientFlood");
+        super::settings::note(ui, t, "Fills the chat you are looking with a message of yours, over and over, as fast as you like. Every one of those messages is made on this PC: nothing is sent to Discord, nobody else sees them, and closing the window or pressing Clear takes them away. It is a joke between you and your own screen.");
+        ui.add_space(16.0);
+        if let Some(v) = super::settings::toggle_row(ui, t, "Turn on ClientFlood", "Adds a Flood button beside the message box, in any channel. Off, and there is no button and no trace of it.", self.flood.on) {
+            self.flood.on = v;
+            if !v {
+                self.flood.stop();
+            }
+            self.flood.save();
+        }
+        ui.add_space(12.0);
+        super::settings::heading(ui, t, "How hard");
+        let cur = self.flood.speed;
+        ui.horizontal(|ui| {
+            for sp in crate::flood::Speed::ALL {
+                if ui.selectable_label(cur == sp, sp.label()).clicked() {
+                    self.flood.speed = sp;
+                    self.flood.save();
+                }
+            }
+        });
+        ui.add_space(4.0);
+        super::settings::note(ui, t, cur.desc());
+        ui.add_space(20.0);
+        super::settings::heading(ui, t, "This window");
+        let running = self.flood.running;
+        ui.horizontal(|ui| {
+            ui.label(RichText::new(format!("{} on screen now", self.flood.ids.len())).font(style::medium(15.0)).color(t.header_primary));
+            ui.label(RichText::new(format!("· {} this run · {} since you opened the app", if running { self.flood.sent } else { 0 }, self.flood.total)).size(13.0).color(t.text_muted));
+        });
+        ui.add_space(10.0);
+        ui.horizontal(|ui| {
+            if running {
+                if super::settings::primary_button(ui, t, "Stop").clicked() {
+                    self.flood_stop();
+                }
+            } else if self.flood.ids.is_empty() {
+                ui.label(RichText::new("Nothing running, and nothing to clear.").size(13.0).color(t.text_muted));
+            }
+            if !self.flood.ids.is_empty() {
+                if super::settings::secondary_button(ui, t, "Clear them all").clicked() {
+                    self.flood_clear();
+                }
+                ui.label(RichText::new("Clearing only removes what ClientFlood made.").size(12.0).color(t.text_muted));
+            }
+        });
+        ui.add_space(20.0);
+        super::settings::note(ui, t, "How to use it: switch it on, open any channel, press Flood beside the message box, type the line, and pick Start. The counter sits at the top right of the chat while it runs, and Stop is inside it.");
+    }
+}
+
+// ---- ClientFlood's own bits of screen ---------------------------------------
+
+impl RustCord {
+    /// The count, top right of the chat, with Stop inside it — and the box that
+    /// asks what to send. Both are floating areas: they belong over the app rather
+    /// than inside a layout that was designed without them.
+    pub(crate) fn flood_overlays(&mut self, ctx: &egui::Context, t: &Theme) {
+        let screen = ctx.screen_rect();
+        let mut stop = false;
+        if self.flood.running {
+            let w = 286.0;
+            let pos = pos2(screen.right() - w - 18.0, screen.top() + 56.0);
+            egui::Area::new(egui::Id::new("flood_counter"))
+                .order(egui::Order::Foreground)
+                .fixed_pos(pos)
+                .show(ctx, |ui| {
+                    Frame::none().fill(t.bg_floating).rounding(12.0).stroke(Stroke::new(1.0_f32, t.border_subtle)).inner_margin(Margin::same(10.0)).show(ui, |ui| {
+                        ui.set_width(w - 20.0);
+                        ui.horizontal(|ui| {
+                            let n = self.flood.ids.len();
+                            ui.label(RichText::new(format!("{n} client-side")).font(style::medium(14.0)).color(t.header_primary));
+                            ui.label(RichText::new("sent").size(12.0).color(t.text_muted));
+                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                if super::settings::secondary_button(ui, t, "Stop").clicked() {
+                                    stop = true;
+                                }
+                            });
+                        });
+                    });
+                });
+        }
+        if self.flood.ask {
+            let w = 420.0;
+            let h = 168.0;
+            let pos = pos2((screen.center().x - w / 2.0).clamp(16.0, (screen.right() - w - 16.0).max(16.0)), screen.bottom() - h - 120.0);
+            let mut start = false;
+            let mut cancel = false;
+            egui::Area::new(egui::Id::new("flood_ask")).order(egui::Order::Foreground).fixed_pos(pos).show(ctx, |ui| {
+                Frame::none().fill(t.bg_primary).rounding(14.0).stroke(Stroke::new(1.0_f32, t.border_subtle)).inner_margin(Margin::same(16.0)).show(ui, |ui| {
+                    ui.set_width(w - 32.0);
+                    ui.label(RichText::new("ClientFlood").font(style::medium(16.0)).color(t.header_primary));
+                    ui.label(RichText::new("Enter message — it is made here, on this PC, and sent to nobody.").size(12.5).color(t.text_muted));
+                    ui.add_space(10.0);
+                    let mut text = self.flood.draft.clone();
+                    Frame::none().fill(Color32::from_black_alpha(31)).rounding(8.0).stroke(Stroke::new(1.0_f32, t.border_subtle)).inner_margin(Margin::symmetric(10.0, 8.0)).show(ui, |ui| {
+                        ui.set_width(w - 52.0);
+                        ui.add(TextEdit::multiline(&mut text).desired_rows(2).desired_width(w - 72.0).hint_text("the line to flood with").char_limit(600));
+                    });
+                    self.flood.draft = text;
+                    ui.add_space(12.0);
+                    ui.horizontal(|ui| {
+                        let sp = self.flood.speed;
+                        ui.label(RichText::new(format!("{} · {}", sp.label(), self.flood.speed.desc().split(' —').next().unwrap_or(""))).size(12.0).color(t.text_muted));
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            if super::settings::secondary_button(ui, t, "Cancel").clicked() {
+                                cancel = true;
+                            }
+                            if super::settings::primary_button(ui, t, "Start flooding").clicked() {
+                                start = true;
+                            }
+                        });
+                    });
+                });
+            });
+            if cancel {
+                self.flood.ask = false;
+            }
+            if start {
+                let Some(ch) = self.flood.channel else {
+                    self.flood.ask = false;
+                    return;
+                };
+                let text = self.flood.draft.clone();
+                self.flood.ask = false;
+                self.flood_start(ch, text);
+            }
+        }
+        if stop {
+            self.flood_stop();
+        }
+    }
+}
+
 // ---- shared bits ------------------------------------------------------------
 
 /// A labelled single-line field, drawn as one rounded well like the rest of

@@ -3,6 +3,7 @@
 mod accounts;
 mod fake;
 mod pictures;
+mod flood;
 mod filepick;
 mod fun;
 mod app;

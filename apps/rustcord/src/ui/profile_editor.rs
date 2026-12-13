@@ -88,6 +88,7 @@ impl PartialEq for Cosmetic {
 }
 
 /// A collectible you own, as a picker's tile shows it.
+#[derive(Clone, Debug)]
 struct Owned {
     kind: u64,
     name: String,
@@ -1131,6 +1132,50 @@ impl RustCord {
         }
     }
 
+    /// Everything the Shop sells of one kind (`DECORATION`, `EFFECT`, `NAMEPLATE`),
+    /// owned or not, as picker tiles. This is where a free account's previews come
+    /// from: the Shop's answer already carries every collectible Discord sells,
+    /// with its thumbnail, whether or not anybody paid for it.
+    fn shop_cosmetics(&self, kind: u64) -> Vec<Owned> {
+        let mut out = Vec::new();
+        let Some(Ok(shop)) = &self.shop else { return out };
+        for cat in &shop.categories {
+            for p in &cat.products {
+                // 0 avatar decoration, 1 profile effect, 2 nameplate, 3 profile
+                // frame — a frame is worn as a decoration here, which is what
+                // Discord's own client does with it.
+                let k = match p.kind {
+                    1 => EFFECT,
+                    2 => NAMEPLATE,
+                    0 | 3 => DECORATION,
+                    _ => continue,
+                };
+                if k != kind {
+                    continue;
+                }
+                for it in &p.items {
+                    let asset = it.asset.clone().unwrap_or_default();
+                    if asset.is_empty() && it.sku_id.0 == 0 {
+                        continue;
+                    }
+                    if out.iter().any(|o: &Owned| o.item.sku == it.sku_id) {
+                        continue;
+                    }
+                    let cosmetic = Cosmetic { sku: it.sku_id, asset: asset.clone(), palette: it.label.clone() };
+                    let picture = it.thumbnail.clone().or_else(|| it.asset.as_ref().map(|a| format!("https://cdn.discordapp.com/avatar-decoration-presets/{a}.png")));
+                    let (picture, plate) = match k {
+                        DECORATION => (super::decoration_uri(&User { avatar_decoration_data: Some(AvatarDecoration { asset: if asset.is_empty() { "x".into() } else { asset.clone() }, sku_id: Some(it.sku_id) }), ..Default::default() }, false).or(picture), None),
+                        NAMEPLATE => (None, Some(wearing(&cosmetic))),
+                        _ => (picture, None),
+                    };
+                    out.push(Owned { kind: k, name: p.name.clone(), item: cosmetic, picture, plate });
+                }
+                let _ = cat;
+            }
+        }
+        out
+    }
+
     /// The decorations, effects or nameplates you own. Returns true once picked.
     fn cosmetic_menu(&mut self, ui: &mut Ui, t: &Theme, which: Tile) -> bool {
         let (kind, size) = match which {
@@ -1138,6 +1183,35 @@ impl RustCord {
             Tile::Effect => (EFFECT, vec2(76.0, 118.0)),
             _ => (DECORATION, vec2(76.0, 76.0)),
         };
+        // With LocalNitro's collectibles on, this list is not what your account
+        // owns — a free account owns nothing at all — it is everything Discord's
+        // Shop sells, with the Shop's own previews, which is exactly the gallery
+        // you were shown when you clicked a profile effect. Nothing is bought and
+        // nothing is sent: the pick goes into larp.json and RustCord wears it here.
+        let unlocked = self.larp.nitro_on() && self.larp.nitro.collectibles;
+        if unlocked && self.shop.is_none() {
+            self.backend.send(Command::FetchShop);
+        }
+        let mut list: Vec<Owned> = Vec::new();
+        match &self.profile_editor.owned {
+            Some(Ok(owned)) => list.extend(owned.iter().filter(|o| o.kind == kind).cloned()),
+            Some(Err(e)) if !unlocked => {
+                ui.label(RichText::new(e.as_str()).size(13.0).color(t.text_muted));
+                return false;
+            }
+            None if !unlocked => {
+                super::chat_placeholder::text_rows(ui, 3, t.text_normal, 3);
+                return false;
+            }
+            _ => {}
+        }
+        if unlocked {
+            for o in self.shop_cosmetics(kind) {
+                if !list.iter().any(|have| have.item.sku == o.item.sku) {
+                    list.push(o);
+                }
+            }
+        }
         let d = &self.profile_editor.draft;
         let worn = match which {
             Tile::Nameplate => &d.nameplate,
@@ -1145,40 +1219,6 @@ impl RustCord {
             _ => &d.decoration,
         };
         let worn = worn.as_ref().map(|c| c.sku);
-        // Discord's list is what your account owns, and a free account owns nothing
-        // at all: with LocalNitro on, the tile's own asset name is the list.
-        if matches!(&self.profile_editor.owned, Some(Ok(l)) if l.is_empty()) && self.larp.nitro_on() && self.larp.nitro.collectibles {
-            let ctx = ui.ctx().clone();
-            let mut asset = self.larp.look.decoration.clone().unwrap_or_default();
-            ui.label(RichText::new("You own none of these. Name an asset instead — the part of https://cdn.discordapp.com/avatar-decoration-presets/NAME.png before the .png — and RustCord wears it.").size(12.0).color(t.text_muted));
-            let mut keep = asset.clone();
-            let w = (ui.available_width() - 54.0).max(60.0);
-            ui.horizontal(|ui| {
-                ui.add(TextEdit::singleline(&mut keep).hint_text("4127024427878260872").desired_width(w));
-                if super::settings::primary_button(ui, t, "Wear").clicked() {
-                    let clean = keep.trim().trim_start_matches("https://").rsplit('/').next().unwrap_or("").trim_end_matches(".png").trim_end_matches(".gif").to_string();
-                    match which {
-                        Tile::Effect => self.larp.look.effect = (!clean.is_empty()).then_some(clean),
-                        _ => self.larp.look.decoration = (!clean.is_empty()).then_some(clean),
-                    }
-                    self.larp.save();
-                }
-            });
-            let _ = ctx;
-            let _ = asset;
-            return false;
-        }
-        let list = match &self.profile_editor.owned {
-            Some(Ok(list)) => list,
-            Some(Err(e)) => {
-                ui.label(RichText::new(e.as_str()).size(13.0).color(t.text_muted));
-                return false;
-            }
-            None => {
-                super::chat_placeholder::text_rows(ui, 3, t.text_normal, 3);
-                return false;
-            }
-        };
         let mut pick: Option<Option<Cosmetic>> = None;
         let none = crate::i18n::tr("None");
         ScrollArea::vertical().max_height(300.0).show(ui, |ui| {
@@ -1189,7 +1229,7 @@ impl RustCord {
                 if resp.clicked() {
                     pick = Some(None);
                 }
-                for o in list.iter().filter(|o| o.kind == kind) {
+                for o in &list {
                     let (r, resp) = tile(ui, size, &o.name, worn == Some(o.item.sku));
                     match &o.plate {
                         Some(user) => {
@@ -1207,9 +1247,13 @@ impl RustCord {
                     }
                 }
             });
-            if !list.iter().any(|o| o.kind == kind) {
+            if list.is_empty() {
                 ui.add_space(8.0);
-                ui.label(RichText::new(crate::i18n::tr("You don't own any of these yet.")).size(13.0).color(t.text_muted));
+                if unlocked {
+                    ui.label(RichText::new("Discord's Shop hasn't come in yet. Open the Shop tab once, or wait a moment and click this tile again.").size(13.0).color(t.text_muted));
+                } else {
+                    ui.label(RichText::new(crate::i18n::tr("You don't own any of these yet.")).size(13.0).color(t.text_muted));
+                }
             }
         });
         let Some(pick) = pick else { return false };
@@ -1226,7 +1270,10 @@ impl RustCord {
             let asset = pick.as_ref().map(|o| o.asset.clone());
             match which {
                 Tile::Nameplate => self.larp.look.nameplate = asset.clone(),
-                Tile::Effect => self.larp.look.effect = asset.clone(),
+                // An effect is looked up by its shop id — the layers of the moving
+                // picture are fetched with it — so that is what gets worn, unless
+                // the asset name is itself the id.
+                Tile::Effect => self.larp.look.effect = pick.as_ref().map(|o| if o.asset.parse::<u64>().is_ok() { o.asset.clone() } else { o.sku.0.to_string() }),
                 _ => self.larp.look.decoration = asset,
             }
             self.larp.save();

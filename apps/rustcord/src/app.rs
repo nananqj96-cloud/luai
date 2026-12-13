@@ -52,6 +52,8 @@ pub enum SettingsTab {
     /// Settings → FakeConvos and Settings → Fun.
     FakeConvos,
     Fun,
+    /// Settings → ClientFlood: messages made on this PC, sent nowhere.
+    ClientFlood,
     DataPrivacy,
     Messaging,
     Notifications,
@@ -308,6 +310,8 @@ pub struct RustCord {
     /// What the store's fake rows were built from: when it changes, so do they.
     fake_fp: u64,
     pub fun: crate::fun::Fun,
+    /// Settings → ClientFlood. Its switch, its speed, and the run in progress.
+    pub flood: crate::flood::Flood,
     /// The account of the running session (None in the demo or logged out).
     pub account: Option<Id>,
     /// The running session's token (for Ctrl+R).
@@ -807,6 +811,7 @@ impl RustCord {
             fake: crate::fake::Fake::load(),
             fake_fp: 0,
             fun: crate::fun::Fun::load(),
+            flood: crate::flood::Flood::load(),
             account: None,
             token: None,
             session: 0,
@@ -1637,6 +1642,7 @@ impl RustCord {
         // for it. Cheap when there is nothing pending (`api_take` checks a map).
         self.install_fakes();
         self.fake_tick();
+        self.flood_tick();
     }
 
     fn handle_event(&mut self, event: Event) {
@@ -4730,6 +4736,83 @@ pub struct EmbedRequest {
     pub bg: egui::Color32,
     pub at: Instant,
 }
+
+    // ---- Settings → ClientFlood ------------------------------------------------
+
+    /// The flood's button beside the message box.
+    pub(crate) fn flood_ask(&mut self, channel: Id) {
+        self.flood.ask = !self.flood.ask;
+        if self.flood.draft.is_empty() {
+            self.flood.draft = self.flood.last_text.clone();
+        }
+        self.flood.channel = Some(channel);
+    }
+
+    /// Start a run: the ids it may use start after the newest message on screen, so
+    /// the flood goes down the chat like anything else rather than on top of it.
+    pub(crate) fn flood_start(&mut self, channel: Id, text: String) {
+        if text.trim().is_empty() {
+            self.toast(crate::i18n::tr("Type the message first."), true);
+            return;
+        }
+        let last = self.store.messages.get(&channel).and_then(|cm| cm.list.last()).map(|m| m.id.0.wrapping_add(1)).unwrap_or(1);
+        self.flood.start(channel, &text, last);
+        self.ctx.request_repaint();
+    }
+
+    pub(crate) fn flood_stop(&mut self) {
+        self.flood.stop();
+        self.toast(crate::i18n::tr("Stopped. The messages stay — Settings → ClientFlood clears them."), false);
+        self.ctx.request_repaint();
+    }
+
+    /// Take back every message this program made. Nothing is sent: they only ever
+    /// existed in this window.
+    pub(crate) fn flood_clear(&mut self) {
+        let gone = self.flood.forget();
+        let mut n = 0usize;
+        for (ch, id) in &gone {
+            if let Some(cm) = self.store.messages.get_mut(ch) {
+                let before = cm.list.len();
+                cm.list.retain(|m| m.id.0 != *id);
+                n += before - cm.list.len();
+            }
+        }
+        self.toast(crate::i18n::trf("Removed {n} messages from this window.", &[("n", &n.to_string())]), false);
+        self.ctx.request_repaint();
+    }
+
+    /// The run itself: one pump of the event loop inserts what its speed is due for.
+    pub(crate) fn flood_tick(&mut self) {
+        let n = self.flood.due();
+        if n == 0 {
+            return;
+        }
+        let Some(ch) = self.flood.channel else {
+            self.flood.stop();
+            return;
+        };
+        let Some(me) = self.store.me.clone() else {
+            self.flood.stop();
+            return;
+        };
+        for _ in 0..n {
+            let text = self.flood.draft.clone();
+            let id = self.flood.take_id();
+            let m = discord::model::Message {
+                id,
+                channel_id: ch,
+                author: me.clone(),
+                content: text,
+                timestamp: chrono::Utc::now().to_rfc3339(),
+                ..Default::default()
+            };
+            self.flood.counted(ch, id.0);
+            self.store.insert_message(m);
+        }
+        // The counter has to move, and nothing else is asking for a frame.
+        self.ctx.request_repaint();
+    }
 
 impl RustCord {
     /// Keep the playing video and the provider player in step with the UI:

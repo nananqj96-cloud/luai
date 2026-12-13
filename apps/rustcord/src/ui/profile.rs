@@ -1189,6 +1189,17 @@ impl RustCord {
             user.primary_guild = original.primary_guild.clone();
         }
         let is_me = Some(user.id) == self.store.me_id();
+        // Your own card wears what LocalNitro says you wear. The card is drawn from
+        // Discord's reply, and a name style, banner or picked picture is in nothing
+        // Discord sends — which is why the account panel in the corner looked styled
+        // while the expanded card did not.
+        if is_me {
+            let mut dressed = Some(user.clone());
+            self.larp.dress(&mut dressed);
+            if let Some(d) = dressed {
+                user = d;
+            }
+        }
         let member = exact.and_then(|p| p.guild_member.clone());
         // In a server the name wears the style they set for that server.
         if let Some(style) = member.as_ref().and_then(|m| m.display_name_styles.clone()).or_else(|| self.store.member_style(guild, user.id).cloned()) {

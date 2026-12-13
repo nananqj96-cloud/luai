@@ -487,6 +487,10 @@ impl RustCord {
             });
         // Fun's overlay, above everything and under nothing: a foreground layer, so
         // no effect can steal a click.
+        // ClientFlood's counter and its ask box, above the chat.
+        if self.flood.on {
+            self.flood_overlays(ctx, &t);
+        }
         if self.fun.any() {
             // A layer painter rather than an Area: it draws above everything and,
             // unlike a panel, it cannot take a click from anything under it.

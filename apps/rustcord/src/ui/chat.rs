@@ -4522,7 +4522,7 @@ impl RustCord {
 
                     // Gift, GIF, sticker, emoji and Apps sit on the right: 32 px
                     // buttons 8 px apart, 12 px from the edge.
-                    let buttons = if condensed { 3.0 } else { 5.0 } + if self.prefs.send_button { 1.0 } else { 0.0 };
+                    let buttons = if condensed { 3.0 } else { 5.0 } + if self.prefs.send_button { 1.0 } else { 0.0 } + if self.flood.on { 1.0 } else { 0.0 };
                     let w = (ui.available_width() - (buttons * 40.0 + 12.0)).max(60.0);
                     // Emoji show as pictures while you type, like Discord: the
                     // layouter leaves a gap for each and the images go on top.
@@ -4690,6 +4690,17 @@ impl RustCord {
                     ui.painter().text(r.center(), Align2::CENTER_CENTER, icon::EMOJI, icon_font(20.0), c);
                     if b.on_hover_text(crate::i18n::tr("Select emoji")).clicked() {
                         emoji_at = Some(r.right_top());
+                    }
+
+                    // Flood button (Settings → ClientFlood): a bolt, and only while
+                    // that switch is on. It asks for a line, then makes them here.
+                    if self.flood.on {
+                        let (r, b) = button(ui, false);
+                        let c = if b.hovered() || self.flood.running { t.accent } else { t.interactive_normal };
+                        ui.painter().text(r.center(), Align2::CENTER_CENTER, icon::BOLT, icon_font(20.0), c);
+                        if b.on_hover_text(crate::i18n::tr("Flood this chat on this PC only")).clicked() {
+                            self.flood_ask(ch);
+                        }
                     }
 
                     // Apps button (Discord's app launcher: the command list).
