@@ -1,0 +1,69 @@
+# A probe, not a build. RustCord has no Android port, and this fork did not add
+# one; docs/android.md explains what it would take. Rather than leave that as an
+# assertion, this actually runs `cargo check --target aarch64-linux-android` and
+# posts what fails, so the claim can be checked instead of trusted.
+#
+# It is allowed to fail. Nothing should ever depend on it.
+name: Android probe (not a build)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [arena/d52e7c87-luai]
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-22.04
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: What the runner has
+        run: |
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          echo "ANDROID_NDK_HOME=$ANDROID_NDK_HOME"
+          echo "ANDROID_NDK_LATEST_HOME=$ANDROID_NDK_LATEST_HOME"
+          ls /usr/local/lib/android/sdk/ndk 2>/dev/null || echo "no ndk under /usr/local/lib/android"
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends pkg-config cmake nasm clang libclang-dev \
+            libwebkit2gtk-4.1-dev libgtk-3-dev libasound2-dev libdbus-1-dev libxdo-dev \
+            libpulse-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev libunwind-dev
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - name: Point the target at the NDK
+        run: |
+          ndk="${ANDROID_NDK_HOME:-$(ls -d /usr/local/lib/android/sdk/ndk/* | sort -V | tail -1)}"
+          echo "using NDK: $ndk"
+          tool="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          test -x "$tool/aarch64-linux-android21-clang" || { echo "::error::no Android clang at $tool"; exit 1; }
+          {
+            echo "[target.aarch64-linux-android]"
+            echo "linker = \"$tool/aarch64-linux-android21-clang\""
+            echo "ar = \"$tool/llvm-ar\""
+          } >> .cargo/config.toml
+          echo "CC_aarch64_linux_android=$tool/aarch64-linux-android21-clang" >> "$GITHUB_ENV"
+          echo "CXX_aarch64_linux_android=$tool/aarch64-linux-android21-clang++" >> "$GITHUB_ENV"
+          echo "AR_aarch64_linux_android=$tool/llvm-ar" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_HOME=$ndk" >> "$GITHUB_ENV"
+
+      - name: Check the app for aarch64-linux-android
+        run: |
+          set +e
+          cargo check -p rustcord --target aarch64-linux-android --message-format=json > d.json 2> d.err
+          code=$?
+          set -e
+          python3 .github/workflows/report-errors.py d.json
+          echo "--- distinct crates that failed to build ---"
+          grep -oE "failed to (run custom build command|compile): \`?[a-zA-Z0-9_.:-]+" d.err | sort -u | head -20
+          grep -E "^error" d.err | head -12
+          echo "--- the dependency graph's own verdict ---"
+          cargo tree -p rustcord --target aarch64-linux-android -e normal --prefix none 2>/dev/null | awk '{print $1}' | sort -u | wc -l
+          exit $code
