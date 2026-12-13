@@ -48,6 +48,14 @@ def main(paths):
             if m.get("reason") == "canceling because of errors":
                 continue
             if m.get("level") == "error":
+                # Some diagnostics (E0382's headline, for one) carry an empty
+                # span and put the place in a child instead.
+                if not (m.get("span") or {}).get("file_name"):
+                    for c in m.get("children") or []:
+                        sp = c.get("span") or {}
+                        if sp.get("file_name"):
+                            m["span"] = sp
+                            break
                 errors.append(m)
             elif m.get("level") == "warning" and "unexpected" in (m.get("message") or ""):
                 notes += 1

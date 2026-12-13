@@ -483,11 +483,11 @@ fn badge_card(ui: &mut Ui, t: &Theme, b: &BadgeInfo, wide: f32, worn: &mut Vec<F
         ui.horizontal_top(|ui| {
             let box_w = 40.0_f32;
             let rect = Rect::from_min_size(ui.cursor().min, vec2(box_w, box_w));
-            match art {
+            match &art {
                 // Discord's own artwork. No icon of its own: the badge glyph,
                 // rather than a picture invented here.
                 Some(src) => {
-                    egui::Image::new(src).paint_at(ui, rect);
+                    egui::Image::new(src.clone()).paint_at(ui, rect);
                 }
                 None => {
                     ui.painter().text(rect.center(), Align2::CENTER_CENTER, icon::BADGE, icon_font(28.0), t.text_muted);
