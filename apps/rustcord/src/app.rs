@@ -4737,6 +4737,7 @@ pub struct EmbedRequest {
     pub at: Instant,
 }
 
+impl RustCord {
     // ---- Settings → ClientFlood ------------------------------------------------
 
     /// The flood's button beside the message box.
@@ -4820,6 +4821,7 @@ pub struct EmbedRequest {
         // The counter has to move, and nothing else is asking for a frame.
         self.ctx.request_repaint();
     }
+}
 
 impl RustCord {
     /// Keep the playing video and the provider player in step with the UI:
