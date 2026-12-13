@@ -3701,9 +3701,10 @@ impl RustCord {
                 }
                 cm.list.push(m.message(id, &me, &them));
             }
-            let turns = dm.log.len() as u64;
+            // Oldest first, which is the order the chat view draws: the ids the
+            // transcript is turned into go up with each turn, so this sorts a
+            // conversation the way it was written rather than backwards.
             cm.list.sort_by_key(|m| m.id);
-            let _ = turns;
             self.store.messages.insert(id, cm);
         }
     }
