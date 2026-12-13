@@ -956,7 +956,7 @@ fn picture_row(ui: &mut Ui, t: &Theme, label: &str, stored: &mut String, wide: b
             ui.interact(rect, ui.id().with(("fake-pic", label)), Sense::hover());
             match crate::pictures::uri_of(stored) {
                 Some(uri) => {
-                    egui::Image::new(uri.as_str()).animated(true).rounding(6.0).max_size(size).paint_at(ui, rect);
+                    egui::Image::new(uri.as_str()).rounding(6.0).max_size(size).paint_at(ui, rect);
                 }
                 None => super::paint_avatar(ui, rect, None, name),
             }
@@ -1053,7 +1053,7 @@ impl RustCord {
                     ui.add_space(12.0);
                     ui.horizontal(|ui| {
                         let sp = self.flood.speed;
-                        ui.label(RichText::new(format!("{} · {}", sp.label(), self.flood.speed.desc().split(' —').next().unwrap_or(""))).size(12.0).color(t.text_muted));
+                        ui.label(RichText::new(format!("{} · {}", sp.label(), self.flood.speed.desc().split(" —").next().unwrap_or(""))).size(12.0).color(t.text_muted));
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             if super::settings::secondary_button(ui, t, "Cancel").clicked() {
                                 cancel = true;
