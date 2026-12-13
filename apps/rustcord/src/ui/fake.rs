@@ -1037,10 +1037,18 @@ impl RustCord {
                     ui.label(RichText::new("Enter message — it is made here, on this PC, and sent to nobody.").size(12.5).color(t.text_muted));
                     ui.add_space(10.0);
                     let mut text = self.flood.draft.clone();
+                    let mut want_focus = self.flood.ask_focus;
                     Frame::none().fill(Color32::from_black_alpha(31)).rounding(8.0).stroke(Stroke::new(1.0_f32, t.border_subtle)).inner_margin(Margin::symmetric(10.0, 8.0)).show(ui, |ui| {
                         ui.set_width(w - 52.0);
-                        ui.add(TextEdit::multiline(&mut text).desired_rows(2).desired_width(w - 72.0).hint_text("the line to flood with").char_limit(600));
+                        let edit = ui.add(TextEdit::multiline(&mut text).font(FontId::proportional(15.0)).desired_rows(2).desired_width(w - 72.0).hint_text("the line to flood with").char_limit(600));
+                        // The box was just opened: put the keyboard in it, or the
+                        // first keystrokes go to the message field underneath.
+                        if want_focus {
+                            edit.request_focus();
+                            want_focus = false;
+                        }
                     });
+                    self.flood.ask_focus = want_focus;
                     self.flood.draft = text;
                     ui.add_space(12.0);
                     ui.horizontal(|ui| {

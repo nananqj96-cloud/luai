@@ -12,7 +12,7 @@
 //! The state lives in `flood.json` beside `fun.json` and `larp.json`: per-PC, and
 //! gone with the folder.
 
-use eframe::egui::Id;
+use discord::model::Id;
 use std::path::PathBuf;
 
 /// How hard it floods.
@@ -66,6 +66,9 @@ pub struct Flood {
     /// Not stored: the run itself.
     #[serde(skip)]
     pub ask: bool,
+    /// The box has only just been opened, so it must take the keyboard.
+    #[serde(skip)]
+    pub ask_focus: bool,
     #[serde(skip)]
     pub draft: String,
     #[serde(skip)]
@@ -95,6 +98,7 @@ impl Default for Flood {
             speed: Speed::Mid,
             last_text: String::new(),
             ask: false,
+            ask_focus: false,
             draft: String::new(),
             running: false,
             channel: None,
@@ -194,6 +198,7 @@ impl Flood {
         self.running = false;
         self.clock = None;
         self.ask = false;
+        self.ask_focus = false;
         self.sent = 0;
         std::mem::take(&mut self.ids)
     }

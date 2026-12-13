@@ -4742,6 +4742,7 @@ pub struct EmbedRequest {
     /// The flood's button beside the message box.
     pub(crate) fn flood_ask(&mut self, channel: Id) {
         self.flood.ask = !self.flood.ask;
+        self.flood.ask_focus = self.flood.ask;
         if self.flood.draft.is_empty() {
             self.flood.draft = self.flood.last_text.clone();
         }
