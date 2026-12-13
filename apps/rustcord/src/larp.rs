@@ -488,7 +488,7 @@ impl Larp {
                 }
             }
             if let Some(d) = l.decoration.as_deref().map(str::trim).filter(|d| !d.is_empty()) {
-                p.avatar_decoration_data = Some(discord::model::AvatarDecoration { asset: d.to_string(), sku_id: Some(Id(0)) });
+                p.user.avatar_decoration_data = Some(discord::model::AvatarDecoration { asset: d.to_string(), sku_id: Some(Id(0)) });
             }
         }
     }

@@ -487,11 +487,10 @@ impl RustCord {
         // Fun's overlay, above everything and under nothing: a foreground layer, so
         // no effect can steal a click.
         if self.fun.any() {
-            egui::Area::new(egui::Id::new("fun_overlay"))
-                .order(egui::Order::Foreground)
-                .interact(false)
-                .default_pos(Pos2::ZERO)
-                .show(ctx, |ui| self.fun.paint(ui, ctx));
+            // A layer painter rather than an Area: it draws above everything and,
+            // unlike a panel, it cannot take a click from anything under it.
+            let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::new("fun_overlay")));
+            self.fun.paint(&painter, ctx);
             ctx.request_repaint_after(Duration::from_millis(50));
         }
         self.perf.add("chat", start);

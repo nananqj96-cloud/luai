@@ -398,9 +398,10 @@ impl Fake {
         }
         let taken: Vec<usize> = self.list.iter().map(|f| f.slot).collect();
         dm.slot = (0..MAX_FAKE).find(|i| !taken.contains(i))?;
+        let slot = dm.slot;
         self.list.push(dm);
         self.save();
-        Some(dm.slot)
+        Some(slot)
     }
 
     pub fn remove(&mut self, slot: usize) {

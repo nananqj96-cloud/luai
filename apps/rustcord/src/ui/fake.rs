@@ -57,7 +57,7 @@ impl RustCord {
                 let av = Rect::from_min_size(Pos2::new(rect.left() + 10.0, rect.center().y - 16.0), vec2(32.0, 32.0));
                 super::paint_avatar(ui, av, Some(dm.user(dm.id()).avatar_or_default(64)), &dm.name);
                 let x = av.right() + 12.0;
-                ui.painter().text(Pos2::new(x, rect.center().y - 8.0), Align2::LEFT_CENTER, RichText::new(&dm.name).font(style::medium(15.0)).color(t.header_primary), style::medium(15.0), t.header_primary);
+                ui.painter().text(Pos2::new(x, rect.center().y - 8.0), Align2::LEFT_CENTER, dm.name.as_str(), style::medium(15.0), t.header_primary);
                 let under = format!("@{} · {} {}", dm.username, dm.log.len(), if dm.log.len() == 1 { "message" } else { "messages" });
                 ui.painter().text(Pos2::new(x, rect.center().y + 9.0), Align2::LEFT_CENTER, &under, FontId::proportional(12.0), t.text_muted);
                 if dm.ai {
@@ -641,7 +641,11 @@ fn looks_paid(v: &serde_json::Value) -> bool {
 /// Digits out of a pasted ID, an `@mention`, or a profile link.
 fn parse_id(raw: &str) -> Option<discord::model::Id> {
     let digits: String = raw.trim().chars().filter(|c| c.is_ascii_digit()).collect();
-    (digits.len() >= 15 && digits.len() <= 21).then(|| discord::model::Id(digits.parse().ok()?))
+    if digits.len() < 15 || digits.len() > 21 {
+        return None;
+    }
+    let n = digits.parse::<u64>().ok()?;
+    Some(discord::model::Id(n))
 }
 
 // ---- Settings → Fun ---------------------------------------------------------

@@ -124,6 +124,8 @@ impl RustCord {
                     StorePage::Shop => self.shop = None,
                     StorePage::Nitro => self.nitro = None,
                     StorePage::Quests => self.quests = None,
+                    // RustyAI is entirely local: there is nothing to refetch.
+                    StorePage::RustyAI => {}
                 }
                 self.open_store_page(p);
             }

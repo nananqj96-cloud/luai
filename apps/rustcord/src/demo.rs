@@ -1202,6 +1202,9 @@ pub async fn run(mut rx: UnboundedReceiver<Command>, em: Emitter) {
                 }
             }
             Command::Api { tag, .. } | Command::ApiRaw { tag, .. } | Command::ApiReason { tag, .. } | Command::ApiContext { tag, .. } | Command::ApiSolved { tag, .. } | Command::ApiUpload { tag, .. } | Command::StoreFiles { tag, .. } | Command::Account { tag, .. } => em.emit(Event::Api { tag, result: Err("Needs a real account (this is the demo).".into()) }),
+            // A provider is not Discord: the demo has no key for one either, and
+            // the page says so rather than hanging on "thinking…".
+            Command::External { tag, .. } => em.emit(Event::Api { tag, result: Err("The demo has no API key to send.".into()) }),
             Command::SpotifyPlaylists => em.emit(Event::Api {
                 tag: "spotify:playlists".into(),
                 result: Ok(json!([

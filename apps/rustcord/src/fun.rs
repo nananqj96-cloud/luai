@@ -7,7 +7,7 @@
 //! neither hook does anything at all.
 
 use crate::paths;
-use eframe::egui::{self, Align2, Color32, FontId, Pos2, Rect, Shape, Stroke, Ui, Vec2, vec2};
+use eframe::egui::{self, Align2, Color32, FontId, Painter, Pos2, Rect, Shape, Stroke, Vec2, vec2};
 use std::path::PathBuf;
 
 /// One effect. `key` is what the save file stores, so an effect can be added later
@@ -137,7 +137,7 @@ impl Fun {
 
     /// The overlay pass: advances the particles and paints everything, in a
     /// hoverless layer above the app.
-    pub fn paint(&mut self, ui: &mut Ui, ctx: &egui::Context) {
+    pub fn paint(&mut self, ui: &Painter, ctx: &egui::Context) {
         if !self.any() {
             return;
         }
@@ -186,7 +186,7 @@ impl Fun {
         }
         self.parts.retain(|q| q.life > 0.0 && q.pos.y < rect.bottom() + 60.0 && q.pos.x > rect.left() - 60.0 && q.pos.x < rect.right() + 60.0);
 
-        let p = ui.painter();
+        let p = ui;
         if self.on("vignette") {
             for (i, c) in [rect.left_top(), rect.right_top(), rect.left_bottom(), rect.right_bottom()].iter().enumerate() {
                 let col = self.hue(i as f32 * 0.25, 0.7);
@@ -219,10 +219,15 @@ impl Fun {
         }
         for q in &self.parts {
             let a = (q.life.clamp(0.0, 1.0) * 255.0) as u8;
-            let c = hsv(q.hue, 0.75, 1.0).multiply(a as f32 / 255.0);
+            let base = hsv(q.hue, 0.75, 1.0);
+            let c = Color32::from_rgba_unmultiplied(base.r(), base.g(), base.b(), a);
             match q.glyph {
-                Some(g) => p.text(q.pos, Align2::CENTER_CENTER, g, FontId::proportional(q.size), c),
-                None => p.circle_filled(q.pos, q.size / 4.0, c),
+                Some(g) => {
+                    p.text(q.pos, Align2::CENTER_CENTER, g, FontId::proportional(q.size), c);
+                }
+                None => {
+                    p.circle_filled(q.pos, q.size / 4.0, c);
+                }
             }
         }
     }
