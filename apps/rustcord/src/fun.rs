@@ -38,6 +38,7 @@ pub const FEATURES: [Feature; 10] = [
 
 /// A live particle. `spin` makes a rectangle tumble by changing how wide it is,
 /// which is the whole trick of paper in a 2D painter.
+#[derive(Clone, Debug)]
 struct P {
     pos: Pos2,
     vel: Vec2,
@@ -300,7 +301,8 @@ impl Fun {
         }
         for s in &self.streaks {
             let c = self.hue(s.hue, 0.6);
-            let dir = s.vel.normalize_or_zero();
+            let len = s.vel.length();
+            let dir = if len > 1.0 { s.vel / len } else { vec2(1.0, 0.0) };
             for k in 0..10 {
                 let t = 1.0 - k as f32 / 10.0;
                 let pt = s.pos - dir * (k as f32 * 14.0);

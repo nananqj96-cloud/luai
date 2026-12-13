@@ -511,7 +511,9 @@ impl RustCord {
                         continue;
                     }
                 }
-                let galley = ui.fonts(|f| f.wrap_text(&m.text, FontId::proportional(15.0), widest - 26.0));
+                let mut job = egui::text::LayoutJob::simple_singleline(m.text.clone(), FontId::proportional(15.0), if m.them { t.text_normal } else { t.header_primary });
+                job.wrap.max_width = (widest - 26.0).max(60.0);
+                let galley = ui.fonts(|f| f.layout_job(job));
                 let pad = vec2(15.0, 11.0);
                 let bw = (galley.size().x + pad.x * 2.0).min(widest);
                 let bh = galley.size().y + pad.y * 2.0;
@@ -565,7 +567,6 @@ impl RustCord {
                             .font(FontId::proportional(15.0))
                             .hint_text("Message RustyAI…")
                             .desired_width(w)
-                            .row_height(20.0)
                             .desired_rows(2)
                             .frame(false)
                             .char_limit(4000),

@@ -60,7 +60,7 @@ fn since_ms(text: &str) -> Option<u64> {
     }
     for fmt in ["%Y-%m-%d", "%Y/%m/%d", "%d/%m/%Y", "%d %b %Y", "%d %B %Y", "%b %d, %Y", "%B %d, %Y"] {
         if let Ok(d) = chrono::NaiveDate::parse_from_str(t, fmt) {
-            let ms = d.and_hms_opt(12, 0, 0).map(|dt| dt.and_utc().timestamp_ms()).unwrap_or(0);
+            let ms = d.and_hms_opt(12, 0, 0).and_then(|dt| dt.and_utc().timestamp().checked_mul(1000)).unwrap_or(0);
             if ms > 0 {
                 return Some(ms as u64);
             }
