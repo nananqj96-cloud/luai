@@ -3846,7 +3846,7 @@ impl RustCord {
             ui.add_space(12.0);
             ui.vertical(|ui| {
                 ui.add_space(10.0);
-                ui.label(RichText::new("RustCord").font(strong(24.0)).color(t.header_primary));
+                ui.label(RichText::new("Discord Rohie").font(strong(24.0)).color(t.header_primary));
                 ui.label(RichText::new(crate::i18n::trf("Version {version}", &[("version", &env!("CARGO_PKG_VERSION"))])).size(14.0).color(t.text_muted));
             });
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -3856,7 +3856,7 @@ impl RustCord {
             });
         });
         ui.add_space(16.0);
-        ui.label(crate::i18n::tr("A native Discord client written in Rust with egui. No Electron, no web runtime."));
+        ui.label(crate::i18n::tr("Discord Rohie — a fork of RustCord: a native Discord client written in Rust with egui. No Electron, no web runtime."));
         ui.add_space(8.0);
         ui.label(crate::i18n::tr("Rencord is RustCord's mod system, inspired by Vencord. Turn its plugins on and off under Rencord Plugins."));
         ui.add_space(12.0);

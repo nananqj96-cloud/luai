@@ -2,9 +2,9 @@
 
 <img src="apps/rustcord/assets/rustcord.svg" width="128" alt="RustCord logo">
 
-# RustCord
+# Discord Rohie
 
-**A lightweight, native Discord client for Windows, Linux and macOS, written in Rust.**<br>
+**A fork of RustCord: a lightweight, native Discord client for Windows, Linux and macOS, written in Rust.**<br>
 No Electron, no browser engine: one small program that looks and feels like Discord.
 
 <a href="#downloads">📦 Downloads</a> •
