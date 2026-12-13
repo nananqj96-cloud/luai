@@ -10,7 +10,7 @@ use crate::app::RustCord;
 use crate::fake::{AiChat, FakeDm, Provider, fake_id, MAX_FAKE};
 use crate::style::{self, Theme};
 use discord::model::Id;
-use eframe::egui::{self, Align, Align2, Color32, FontId, Frame, Layout, Margin, Pos2, Rect, RichText, Rounding, ScrollArea, Sense, Stroke, TextEdit, Ui, vec2};
+use eframe::egui::{self, Align, Align2, Color32, FontId, Frame, Layout, Margin, Pos2, Rect, RichText, Rounding, ScrollArea, Sense, Stroke, TextEdit, Ui, pos2, vec2};
 
 // ---- Settings → Larp → FakeConvos -------------------------------------------
 
@@ -320,7 +320,7 @@ impl RustCord {
 
         // The app behind is dimmed, and the dimming swallows clicks, so nothing
         // under the card can be pressed. A click on it closes the page.
-        let scrim = egui::Area::new(Id::new("ra_scrim"))
+        let scrim = egui::Area::new(egui::Id::new("ra_scrim"))
             .order(egui::Order::Foreground)
             .fixed_pos(screen.min)
             .show(&ctx, |ui| {
@@ -334,7 +334,7 @@ impl RustCord {
         let card = Rect::from_center_size(screen.center(), vec2(w, h));
         let mut close = false;
 
-        egui::Area::new(Id::new("rustyai_card")).order(egui::Order::Foreground).fixed_pos(card.min).show(&ctx, |ui| {
+        egui::Area::new(egui::Id::new("rustyai_card")).order(egui::Order::Foreground).fixed_pos(card.min).show(&ctx, |ui| {
             // A shadow, then the surface, then a hairline.
             for i in 1..6u8 {
                 ui.painter().rect_filled(card.translate(vec2(0.0, i as f32 * 1.8)), Rounding::same(18.0), Color32::from_black_alpha((44 - i * 7).max(4)));
@@ -517,8 +517,9 @@ impl RustCord {
                 let bh = galley.size().y + pad.y * 2.0;
                 let row = ui.available_width();
                 let (r, _) = ui.allocate_exact_size(vec2(row, bh + 10.0), Sense::hover());
+                // Theirs starts after their face; yours runs to the right edge.
                 let bubble = if m.them {
-                    Rect::from_min_size(r.min, vec2(bw, bh))
+                    Rect::from_min_size(r.min + vec2(34.0, 0.0), vec2(bw.min(widest - 34.0), bh))
                 } else {
                     Rect::from_min_size(Pos2::new(r.right() - bw, r.top()), vec2(bw, bh))
                 };
@@ -533,7 +534,7 @@ impl RustCord {
                 if m.them {
                     // Their face at the head of the bubble, as Discord puts one
                     // beside a run of messages.
-                    let av = Rect::from_min_size(Pos2::new(r.left(), bubble.top()), vec2(28.0, 28.0));
+                    let av = Rect::from_min_size(Pos2::new(r.left(), bubble.top() + 2.0), vec2(26.0, 26.0));
                     super::paint_avatar(ui, av, face.clone(), "RustyAI");
                 }
             }
