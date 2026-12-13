@@ -48,8 +48,10 @@ pub fn fake_msg_id(turn: u64) -> Id {
 
 /// Which service answers. Every one of them speaks OpenAI's `/chat/completions`
 /// except Gemini, which has its own shape, so both are implemented.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Provider {
+    /// The default: it is the one this app's user has a key for.
+    #[default]
     /// https://api.xkiro.com — OpenAI-compatible, plus `access_tier` on each
     /// model, which is how a free account is kept to the models it may call.
     Xkiro,
@@ -152,7 +154,7 @@ fn https(url: &str) -> Option<String> {
 }
 
 /// One fake conversation.
-#[derive(Clone, Debug, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct FakeDm {
     /// Position in the list, which is what the reserved id is made from.
@@ -256,7 +258,7 @@ impl FakeDm {
 }
 
 /// One message in a fake transcript.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct FakeMsg {
     /// Whose turn it is: also what the reserved id is made from.
@@ -347,7 +349,7 @@ pub struct Fake {
 }
 
 /// One provider's key.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Key {
     pub provider: Provider,
@@ -481,8 +483,7 @@ impl Fake {
         let history = Self::history(chat, 40);
         let body = match self.provider {
             Provider::Gemini => {
-                let mut parts = Vec::new();
-                let mut contents = Vec::new();
+                let mut contents: Vec<serde_json::Value> = Vec::new();
                 let mut system = String::new();
                 for (role, text) in history {
                     if role == "system" {
@@ -495,7 +496,6 @@ impl Fake {
                 if !system.is_empty() {
                     root["systemInstruction"] = serde_json::json!({ "parts": [{ "text": system }] });
                 }
-                let _ = parts;
                 root
             }
             _ => serde_json::json!({ "model": model, "messages": history.iter().map(|(r, c)| serde_json::json!({ "role": r, "content": c })).collect::<Vec<_>>() }),

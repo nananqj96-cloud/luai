@@ -7,7 +7,7 @@
 //! neither hook does anything at all.
 
 use crate::paths;
-use eframe::egui::{self, Align2, Color32, FontId, Pos2, Rect, Shape, Stroke, Ui, vec2};
+use eframe::egui::{self, Align2, Color32, FontId, Pos2, Rect, Shape, Stroke, Ui, Vec2, vec2};
 use std::path::PathBuf;
 
 /// One effect. `key` is what the save file stores, so an effect can be added later
@@ -34,6 +34,7 @@ pub const FEATURES: [Feature; 10] = [
     Feature { key: "ring", title: "Rainbow rings", desc: "A hue-cycling ring is drawn around every picture.", where_to: "Look at the member list." },
 ];
 
+#[derive(Clone, Debug)]
 struct P {
     pos: Pos2,
     vel: Vec2,
@@ -147,13 +148,16 @@ impl Fun {
         self.now = now;
 
         if self.on("sparkles") {
-            let mouse = ctx.input(|i| i.pointer.position());
-            if let Some(prev) = self.prev_mouse {
-                if (mouse - prev).length() > 14.0 {
+            // (egui's pointer state has no `position()`; the hover position is the
+            // one that means "where the cursor is".)
+            if let Some(mouse) = ctx.pointer_hover_pos() {
+                if self.prev_mouse.is_some_and(|prev| (mouse - prev).length() > 14.0) {
                     self.spawn(mouse, 2, false);
                 }
+                self.prev_mouse = Some(mouse);
+            } else {
+                self.prev_mouse = None;
             }
-            self.prev_mouse = Some(mouse);
         } else {
             self.prev_mouse = None;
         }

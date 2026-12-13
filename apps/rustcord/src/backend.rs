@@ -1587,7 +1587,7 @@ async fn run(mut rx: UnboundedReceiver<Command>, base: Emitter) {
             Command::External { tag, method, url, headers, body } => {
                 let em = em.clone();
                 tokio::spawn(async move {
-                    let result = (async {
+                    let result = async {
                         if !url.starts_with("https://") {
                             return Err("only https:// endpoints are contacted with a key".to_string());
                         }
@@ -1606,7 +1606,7 @@ async fn run(mut rx: UnboundedReceiver<Command>, base: Emitter) {
                         let status = resp.status();
                         let json = resp.text().await.ok().and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok());
                         Ok(serde_json::json!({ "status": status.as_u16(), "body": json.unwrap_or(serde_json::Value::Null) }))
-                    })()
+                    }
                     .await;
                     em.emit(Event::Api { tag, result });
                 });
