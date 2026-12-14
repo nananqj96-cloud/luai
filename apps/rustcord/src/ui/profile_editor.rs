@@ -1028,7 +1028,7 @@ impl RustCord {
                 let w = (ui.available_width() - 54.0).max(60.0);
                 ui.add(TextEdit::singleline(&mut link).hint_text("https://cdn.discordapp.com/banners/…").desired_width(w));
                 if super::settings::primary_button(ui, t, "Wear").clicked() {
-                    self.larp.look.banner = (!link.trim().is_empty()).then(|| link.trim().to_string());
+                    self.larp.look_mut().banner = (!link.trim().is_empty()).then(|| link.trim().to_string());
                     self.larp.save();
                 }
             });
@@ -1128,7 +1128,7 @@ impl RustCord {
         // theme for accounts that pay for one, and refuses it for accounts that
         // don't, so a saved theme came straight back off again.
         if self.larp.nitro_on() && self.larp.look.theme.as_deref().map(|t| t.to_vec()) != d.theme.map(|c| c.to_vec()) {
-            self.larp.look.theme = d.theme.map(|c| c.to_vec());
+            self.larp.look_mut().theme = d.theme.map(|c| c.to_vec());
             self.larp.save();
         }
     }
@@ -1173,7 +1173,7 @@ impl RustCord {
         // alone meant the picker closed, the request was refused, and the profile
         // went straight back to plain — which is why it never appeared to work.
         if self.larp.nitro_on() {
-            self.larp.look.style = style;
+            self.larp.look_mut().style = style;
             self.larp.save();
         }
     }
@@ -1315,12 +1315,12 @@ impl RustCord {
         if self.larp.nitro_on() {
             let asset = pick.as_ref().map(|o| o.asset.clone());
             match which {
-                Tile::Nameplate => self.larp.look.nameplate = asset.clone(),
+                Tile::Nameplate => self.larp.look_mut().nameplate = asset.clone(),
                 // An effect is looked up by its shop id — the layers of the moving
                 // picture are fetched with it — so that is what gets worn, unless
                 // the asset name is itself the id.
-                Tile::Effect => self.larp.look.effect = pick.as_ref().map(|o| if o.asset.parse::<u64>().is_ok() { o.asset.clone() } else { o.sku.0.to_string() }),
-                _ => self.larp.look.decoration = asset,
+                Tile::Effect => self.larp.look_mut().effect = pick.as_ref().map(|o| if o.asset.parse::<u64>().is_ok() { o.asset.clone() } else { o.sku.0.to_string() }),
+                _ => self.larp.look_mut().decoration = asset,
             }
             self.larp.save();
         }

@@ -25,6 +25,10 @@ use discord::model::{channel_kind, Channel, Id, Message, ProfileBadge, ProfileMe
 use serde::{Deserialize, Serialize};
 
 const FILE: &str = "fake.json";
+/// Every answer Reply For Me gives ends with this, so nobody reading a direct
+/// message thinks they are talking to a person.
+pub const ROHIE_TAG: &str = "I am Rohie ai developed by Arena.ai and Foxxy.";
+
 /// The last list that had anything in it. A conversation takes minutes to write and
 /// is worth a second copy: if `fake.json` is ever lost, unreadable, or left empty by
 /// a save that raced a shutdown, the conversations come back from here.
@@ -216,6 +220,9 @@ pub struct FakeDm {
     /// Their picture, as an https link: a real user's avatar URL, a pasted link,
     /// or nothing (Discord's blurple default).
     pub avatar: String,
+    /// How this one talks, when it is an AI conversation: sent as the system line
+    /// ahead of the global personality, so two fake people can have two voices.
+    pub personality: String,
     /// Their banner and accent, for when the profile is opened.
     pub banner: String,
     pub accent: Option<u32>,
@@ -246,6 +253,7 @@ impl Default for FakeDm {
             slot: 0,
             name: "Someone".into(),
             username: "someone".into(),
+            personality: String::new(),
             avatar: String::new(),
             banner: String::new(),
             accent: None,
@@ -422,6 +430,15 @@ pub struct Fake {
     /// Only used by `Provider::Custom`.
     pub base: String,
     pub model: String,
+    /// Reply For Me (really beta): answer the newest direct message with the model,
+    /// in the words you tell it to use. Off unless switched on in Settings.
+    pub rfm_on: bool,
+    /// How it should talk.
+    pub rfm_personality: String,
+    /// What it should get across. The signature under this one is always added.
+    pub rfm_say: String,
+    /// Which messages this has already answered, so one message gets one reply.
+    pub rfm_answered: Vec<u64>,
     pub personality: String,
     /// What the last catalog call said, cached so the picker opens instantly:
     /// (provider label, id, display name, tier).
@@ -597,11 +614,36 @@ impl Fake {
     /// transcript. This is what makes the DM carry on as a conversation: a stale
     /// snapshot of the chat meant the provider was handed the same short history
     /// every single turn and greeted you again each time.
+    /// The system line Reply For Me sends: what to say, how to say it, and the
+    /// signature that tells the other person they are talking to a program.
+    pub fn rfm_chat(&self, who: &str, latest: &str) -> AiChat {
+        let mut system = String::new();
+        if !self.rfm_personality.trim().is_empty() {
+            system.push_str("How to talk: ");
+            system.push_str(self.rfm_personality.trim());
+            system.push('\n');
+        }
+        if !self.rfm_say.trim().is_empty() {
+            system.push_str("What to get across: ");
+            system.push_str(self.rfm_say.trim());
+            system.push('\n');
+        }
+        system.push_str(&format!("You are answering a direct message to {who} on Discord. Keep it short and human, and end every answer with this line exactly, because the person on the other side must know they are talking to a program: {ROHIE_TAG}"));
+        AiChat {
+            id: 0,
+            title: who.to_string(),
+            personality: system,
+            model: self.model.clone(),
+            log: vec![FakeMsg { turn: 0, them: true, text: latest.to_string(), at: String::new() }],
+            mounted: None,
+        }
+    }
+
     pub fn request_dm(&mut self, dm: &FakeDm) -> Option<(String, Vec<(String, String)>, serde_json::Value)> {
         let chat = AiChat {
             id: 0,
             title: dm.name.clone(),
-            personality: self.personality.clone(),
+            personality: if dm.personality.trim().is_empty() { self.personality.clone() } else { format!("{}\n{}", self.personality.trim(), dm.personality.trim()) },
             model: self.model.clone(),
             log: dm.log.clone(),
             mounted: Some(dm.slot),

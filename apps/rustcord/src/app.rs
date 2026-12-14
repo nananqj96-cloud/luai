@@ -54,6 +54,8 @@ pub enum SettingsTab {
     Fun,
     /// Settings → ClientFlood: messages made on this PC, sent nowhere.
     ClientFlood,
+    /// Settings → Reply For Me (really beta): your AI key answers your direct messages.
+    ReplyForMe,
     DataPrivacy,
     Messaging,
     Notifications,
@@ -312,6 +314,8 @@ pub struct RustCord {
     pub fun: crate::fun::Fun,
     /// Settings → ClientFlood. Its switch, its speed, and the run in progress.
     pub flood: crate::flood::Flood,
+    /// The early-access notice, shown once each time Discord is entered.
+    pub beta_notice: bool,
     /// The account of the running session (None in the demo or logged out).
     pub account: Option<Id>,
     /// The running session's token (for Ctrl+R).
@@ -812,6 +816,7 @@ impl RustCord {
             fake_fp: 0,
             fun: crate::fun::Fun::load(),
             flood: crate::flood::Flood::load(),
+            beta_notice: true,
             account: None,
             token: None,
             session: 0,
@@ -1646,7 +1651,14 @@ impl RustCord {
         // for it. Cheap when there is nothing pending (`api_take` checks a map).
         self.install_fakes();
         self.fake_tick();
+        self.collect_rfm();
         self.flood_tick();
+        self.rfm_tick();
+        // Worn last, because Discord's READY writes the real user back: the account
+        // panel in the corner, the member list and the title bar are all drawn from
+        // `store.me`, and re-dressing it here is what keeps your larp's name in the
+        // little preview instead of your own showing through again.
+        self.larp.dress(&mut self.store.me);
     }
 
     fn handle_event(&mut self, event: Event) {
@@ -4762,6 +4774,87 @@ impl RustCord {
     // ---- Settings → ClientFlood ------------------------------------------------
 
     /// The flood's button beside the message box.
+    // ---- Settings → Reply For Me (really beta) --------------------------------
+
+    /// One unanswered direct message, newest first: not yours, not already answered,
+    /// not written by this program. `None` when there is nothing to take.
+    pub(crate) fn rfm_target(&self) -> Option<(Id, discord::model::Message)> {
+        let mut best: Option<(u64, Id, discord::model::Message)> = None;
+        for (ch, cm) in &self.store.messages {
+            if !self.store.channels.get(ch).is_some_and(|c| c.kind == discord::model::channel_kind::DM) {
+                continue;
+            }
+            let Some(m) = cm.list.last() else { continue };
+            if Some(m.author.id) == self.store.me_id() || self.fake.is_fake(*ch) || m.content.contains(crate::fake::ROHIE_TAG) {
+                continue;
+            }
+            let seen = Id(m.id.0);
+            if self.fake.rfm_answered.contains(&seen.0) {
+                continue;
+            }
+            if best.as_ref().is_none_or(|(t, _, _)| seen.0 > *t) {
+                best = Some((seen.0, *ch, m.clone()));
+            }
+        }
+        best.map(|(_, ch, m)| (ch, m))
+    }
+
+    /// Ask the model about the newest DM. The key goes to the provider you picked and
+    /// nowhere else; nothing about the answer is sent to Discord until it is posted.
+    pub(crate) fn rfm_tick(&mut self) {
+        if !self.fake.rfm_on || self.api_pending.contains("rfm") {
+            self.collect_rfm();
+            return;
+        }
+        let Some((ch, m)) = self.rfm_target() else { return };
+        self.fake.rfm_answered.push(m.id.0);
+        if self.fake.rfm_answered.len() > 500 {
+            let cut = self.fake.rfm_answered.len() - 500;
+            self.fake.rfm_answered.drain(..cut);
+        }
+        self.fake.save();
+        let who = m.display_name().to_string();
+        let chat = self.fake.rfm_chat(&who, &m.content);
+        let Some((url, headers, body)) = self.fake.request(&chat) else {
+            let why = if self.fake.notice.trim().is_empty() { "Reply For Me needs a key and a model (Settings → Larp → FakeConvos).".to_string() } else { self.fake.notice.clone() };
+            self.toast(why, true);
+            self.fake.rfm_on = false;
+            self.fake.save();
+            return;
+        };
+        let tag = format!("rfm:{}", ch.0);
+        self.api_results.remove(&tag);
+        self.api_pending.insert(tag.clone());
+        self.backend.send(crate::backend::Command::External { tag, method: reqwest::Method::POST, url, headers, body: Some(body) });
+    }
+
+    /// The answer that came back, posted as you, with the signature that says a
+    /// program wrote it.
+    pub(crate) fn collect_rfm(&mut self) {
+        let tags: Vec<String> = self.api_pending.iter().filter(|t| t.starts_with("rfm:")).cloned().collect();
+        for tag in tags {
+            let Some(res) = self.api_take(&tag) else { continue };
+            self.api_pending.remove(&tag);
+            let Some(ch) = tag.trim_start_matches("rfm:").parse::<u64>().ok().map(Id) else { continue };
+            let text = match res {
+                Ok(v) => {
+                    let provider = self.fake.provider;
+                    let body = v.get("body").cloned().unwrap_or(serde_json::Value::Null);
+                    crate::fake::Fake::parse_reply(provider, &body)
+                }
+                Err(_) => None,
+            };
+            let Some(text) = text else { continue };
+            let text = text.trim().to_string();
+            if text.is_empty() {
+                continue;
+            }
+            // The signature is not the model's to leave out.
+            let content = if text.contains(crate::fake::ROHIE_TAG) { text } else { format!("{text}\n\n{}", crate::fake::ROHIE_TAG) };
+            self.send_message(ch, content);
+        }
+    }
+
     pub(crate) fn flood_ask(&mut self, channel: Id) {
         self.flood.ask = !self.flood.ask;
         self.flood.ask_focus = self.flood.ask;

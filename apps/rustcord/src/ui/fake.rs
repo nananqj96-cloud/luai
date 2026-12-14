@@ -105,6 +105,14 @@ impl RustCord {
         if dm.ai {
             ui.add_space(6.0);
             ui.label(RichText::new(format!("Model: {}", if self.fake.model.trim().is_empty() { "none picked — open RustyAI and set it".to_string() } else { self.fake.model.clone() })).size(13.0).color(t.text_muted));
+            // How this one talks, ahead of the global personality: two fake people,
+            // two voices.
+            ui.label(RichText::new("Personality").font(style::medium(14.0)).color(t.header_primary));
+            let mut per = dm.personality.clone();
+            ui.add(TextEdit::multiline(&mut per).desired_rows(2).desired_width(ui.available_width()).hint_text("how they talk: dry, one line, types in lowercase…").char_limit(800));
+            if per != dm.personality {
+                dm.personality = per;
+            }
         }
 
         ui.add_space(10.0);
@@ -815,13 +823,22 @@ impl RustCord {
         let chat = self.fake.chats.iter().find(|c| c.id == id).cloned();
         let Some(chat) = chat else { return };
 
-        // Already mounted, and still there: just go to it.
+        // Already mounted, and still there: just go to it. It has to be checked in
+        // the store rather than in the saved list — the conversation being written in
+        // fake.json says nothing about its channel still being on screen (Discord's
+        // READY replaces the channel map), and this used to answer "it's already in
+        // your DM list" about a DM list that had no such entry.
         if let Some(slot) = chat.mounted {
-            if self.fake.get(slot).is_some() {
+            let present = self.fake.get(slot).is_some_and(|f| self.store.channels.contains_key(&f.id()));
+            if present {
                 self.open_fake(slot);
                 self.toast(crate::i18n::tr("That chat is already in your DM list."), false);
                 return;
             }
+            // On paper it exists and on screen it doesn't: put it back, then fall
+            // through and mount it properly.
+            self.fake_fp = 0;
+            self.install_fakes();
         }
         let log = chat.log.clone();
 
@@ -1009,6 +1026,130 @@ fn pick_picture() -> Option<String> {
         .add_filter(crate::i18n::tr("Images"), &["png", "jpg", "jpeg", "gif", "webp", "apng", "bmp"])
         .pick_file()?;
     crate::pictures::keep(&path)
+}
+
+// ---- the early-access notice ------------------------------------------------
+
+impl RustCord {
+    /// Shown the first time Discord is entered in a run: this build isn't finished,
+    /// and pretending otherwise would leave someone blaming their account for a bug
+    /// that belongs to us.
+    pub(crate) fn beta_notice_ui(&mut self, ctx: &egui::Context, t: &Theme) {
+        let screen = ctx.screen_rect();
+        let (w, h) = (440.0f32, 258.0f32);
+        let pos = pos2((screen.center().x - w / 2.0).max(16.0), (screen.center().y - h / 2.0).max(16.0));
+        let mut ok = false;
+        egui::Area::new(egui::Id::new("beta_notice"))
+            .order(egui::Order::Modal)
+            .fixed_pos(pos)
+            .show(ctx, |ui| {
+                Frame::none().fill(t.bg_primary).rounding(16.0).stroke(Stroke::new(1.0_f32, t.border_subtle)).inner_margin(Margin::same(22.0)).show(ui, |ui| {
+                    ui.set_width(w - 44.0);
+                    ui.set_min_height(h - 44.0);
+                    ui.horizontal(|ui| {
+                        let (dot, _) = ui.allocate_exact_size(vec2(26.0, 26.0), Sense::hover());
+                        let r = Rect::from_center_size(dot.center(), vec2(26.0, 26.0));
+                        ui.painter().circle_filled(r.center(), 13.0, t.danger.gamma_multiply(0.18));
+                        ui.painter().text(r.center(), Align2::CENTER_CENTER, "!", crate::style::bold(15.0), t.danger);
+                        ui.add_space(8.0);
+                        ui.label(RichText::new("ATTENTION!").font(crate::style::bold(18.0)).color(t.header_primary));
+                    });
+                    ui.add_space(14.0);
+                    ui.label(RichText::new("You're using an early access version of Discord Rohie by Foxxy. This version is really expected to have bugs.").size(14.5).color(t.text_normal));
+                    ui.add_space(14.0);
+                    ui.label(RichText::new("Bugs found? Report it in").size(14.0).color(t.text_muted));
+                    let mail = Rect::from_min_size(ui.cursor().min, vec2(240.0, 22.0));
+                    let link = ui.interact(mail, egui::Id::new("beta_mail"), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
+                    ui.painter().text(mail.left_center(), Align2::LEFT_CENTER, "bambuss499@gmail.com", FontId::proportional(14.5), t.accent);
+                    if link.clicked() {
+                        ui.ctx().open_url(egui::OpenUrl::new_tab("mailto:bambuss499@gmail.com"));
+                    }
+                    ui.advance_cursor_after_rect(mail);
+                    ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            if super::settings::primary_button(ui, t, "I understand").clicked() {
+                                ok = true;
+                            }
+                        });
+                    });
+                });
+            });
+        if ok {
+            self.beta_notice = false;
+        }
+    }
+}
+
+// ---- Settings → Reply For Me (really beta) ----------------------------------
+
+impl RustCord {
+    pub(crate) fn rfm_tab(&mut self, ui: &mut Ui, t: &Theme) {
+        super::settings::heading(ui, t, "Reply For Me");
+        ui.horizontal(|ui| {
+            let chip = Rect::from_min_size(ui.cursor().min, vec2(84.0, 20.0));
+            ui.painter().rect_filled(chip, 6.0, t.danger.gamma_multiply(0.18));
+            ui.painter().text(chip.center(), Align2::CENTER_CENTER, "REALLY BETA", crate::style::bold(11.0), t.danger);
+            ui.advance_cursor_after_rect(chip);
+            ui.label(RichText::new("It writes as you, from your account, to real people.").size(12.5).color(t.text_muted));
+        });
+        ui.add_space(12.0);
+        super::settings::note(ui, t, "Your AI key answers the newest direct message you haven't replied to. It reads what they wrote, and it answers in your name — so read it before you let it, and keep the switch off until you trust what comes back. The key goes to the provider you set in Settings → Larp → FakeConvos, and to nobody else.");
+        ui.add_space(14.0);
+        if let Some(v) = super::settings::toggle_row(ui, t, "Let it answer", "While on, each new direct message gets one reply, and never the same message twice.", self.fake.rfm_on) {
+            self.fake.rfm_on = v;
+            self.fake.save();
+        }
+        ui.add_space(16.0);
+        super::settings::heading(ui, t, "How it talks");
+        super::settings::note(ui, t, "Anything you want. "dry, short sentences, never more than two lines" — it reads this before every answer.");
+        let mut per = self.fake.rfm_personality.clone();
+        ui.add(TextEdit::multiline(&mut per).desired_rows(3).desired_width(f32::INFINITY).hint_text("personality, tone, how long to keep it").char_limit(1200));
+        super::settings::heading(ui, t, "What it should get across");
+        let mut say = self.fake.rfm_say.clone();
+        ui.add(TextEdit::multiline(&mut say).desired_rows(3).desired_width(f32::INFINITY).hint_text("hey! I'm out right now, you can talk to this and I'll see it later").char_limit(1200));
+        if per != self.fake.rfm_personality || say != self.fake.rfm_say {
+            self.fake.rfm_personality = per;
+            self.fake.rfm_say = say;
+            self.fake.save();
+        }
+        ui.add_space(14.0);
+        // The line that is never left out, whoever is on the other end.
+        Frame::none().fill(t.bg_secondary).rounding(8.0).stroke(Stroke::new(1.0_f32, t.border_subtle)).inner_margin(Margin::same(10.0)).show(ui, |ui| {
+            ui.label(RichText::new("Added to the end of every reply, always:").size(12.0).color(t.text_muted));
+            ui.label(RichText::new(crate::fake::ROHIE_TAG).size(13.5).color(t.header_primary));
+        });
+        ui.add_space(16.0);
+        let answered = self.fake.rfm_answered.len();
+        ui.horizontal(|ui| {
+            if super::settings::primary_button(ui, t, "Answer the newest one now").clicked() {
+                if !self.fake.rfm_on {
+                    self.fake.rfm_on = true;
+                    self.fake.save();
+                }
+                self.rfm_tick();
+            }
+            ui.label(RichText::new(format!("{answered} answered so far")).size(12.5).color(t.text_muted));
+            if !self.fake.rfm_answered.is_empty() && super::settings::secondary_button(ui, t, "Forget which it answered").clicked() {
+                self.fake.rfm_answered.clear();
+                self.fake.save();
+            }
+        });
+        ui.add_space(10.0);
+        match self.api_pending.iter().find(|k| k.starts_with("rfm:")) {
+            Some(_) => ui.label(RichText::new("Waiting on the provider…").size(13.0).color(t.text_muted)),
+            None => {
+                let target = self.rfm_target();
+                ui.label(RichText::new(match target {
+                    Some((_, m)) => format!("Next up: "{}"", m.content.chars().take(60).collect::<String>()),
+                    None => "Nothing waiting for an answer.".to_string(),
+                }).size(13.0).color(t.text_muted));
+            }
+        }
+        if !self.fake.notice.trim().is_empty() {
+            ui.add_space(10.0);
+            ui.label(RichText::new(self.fake.notice.clone()).size(13.0).color(t.danger));
+        }
+    }
 }
 
 // ---- ClientFlood's own bits of screen ---------------------------------------

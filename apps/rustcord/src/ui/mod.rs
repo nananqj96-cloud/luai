@@ -491,6 +491,10 @@ impl RustCord {
         if self.flood.on {
             self.flood_overlays(ctx, &t);
         }
+        // The early-access notice, once Discord has been entered.
+        if self.beta_notice && self.store.me.is_some() && self.conn == crate::app::ConnState::Online {
+            self.beta_notice_ui(ctx, &t);
+        }
         if self.fun.any() {
             // A layer painter rather than an Area: it draws above everything and,
             // unlike a panel, it cannot take a click from anything under it.

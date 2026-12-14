@@ -151,12 +151,16 @@ impl RustCord {
             ui.add_space(8.0);
             let mut deco = self.larp.look.decoration.clone().unwrap_or_default();
             let mut eff = self.larp.look.effect.clone().unwrap_or_default();
+            let mut since = self.larp.look.since.clone().unwrap_or_default();
             field(ui, t, "Avatar decoration", &mut deco, "e.g. 4127024427878260872", 300);
             field(ui, t, "Profile effect", &mut eff, "the effect's asset name", 300);
             let clean = |s: &str| s.trim().trim_start_matches("https://").rsplit('/').next().unwrap_or("").trim_end_matches(".png").trim_end_matches(".gif").to_string();
-            if self.larp.look.decoration.as_deref().unwrap_or("") != deco || self.larp.look.effect.as_deref().unwrap_or("") != eff {
-                self.larp.look.decoration = (!clean(&deco).is_empty()).then(|| clean(&deco));
-                self.larp.look.effect = (!clean(&eff).is_empty()).then(|| clean(&eff));
+            if self.larp.look.decoration.as_deref().unwrap_or("") != deco
+                || self.larp.look.effect.as_deref().unwrap_or("") != eff
+                || self.larp.look.since.as_deref().unwrap_or("") != since.trim() {
+                self.larp.look_mut().since = (!since.trim().is_empty()).then(|| since.trim().to_string());
+                self.larp.look_mut().decoration = (!clean(&deco).is_empty()).then(|| clean(&deco));
+                self.larp.look_mut().effect = (!clean(&eff).is_empty()).then(|| clean(&eff));
                 self.larp.save();
             }
             ui.add_space(20.0);
@@ -281,6 +285,21 @@ impl RustCord {
         if super::settings::secondary_button(ui, t, "Choose banner…").clicked() {
             banner_pick = true;
         }
+        ui.add_space(20.0);
+        // What THIS account wears, apart from every other one. A new account has
+        // nothing on: an accessory set here, or in Settings → My Profile while this
+        // account is the one you switched to, belongs to it alone.
+        super::settings::heading(ui, t, "This account's own accessories");
+        super::settings::note(ui, t, "Kept apart from your real profile and from every other larp account. A name style, a theme, a banner, an effect or a frame is set from your profile while this account is the one you are wearing — here you set the day it joined.");
+        if account.look.is_none() {
+            account.look = Some(crate::larp::Look::default());
+        }
+        let look = account.look.as_mut().expect("filled in just above");
+        let mut since = look.since.clone().unwrap_or_default();
+        field(ui, t, "Member since", &mut since, "1998, 8 Apr 1998, 1998-04-08…", 32);
+        look.since = (!since.trim().is_empty()).then(|| since.trim().to_string());
+        ui.add_space(6.0);
+        super::settings::note(ui, t, "Any year from 1 to 9999 works, and the profile prints the date you wrote rather than one read out of its id.");
         ui.add_space(20.0);
         row_text(ui, t, "Accent colour", "Discord's own profile colour, as #rrggbb.", ui.available_width(), false);
         ui.add_space(6.0);

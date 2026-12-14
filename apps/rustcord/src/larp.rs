@@ -150,6 +150,12 @@ pub struct LarpAccount {
     pub badges: Vec<ForgedBadge>,
     /// Wears Nitro too (`premium_type` 2 while this one is on).
     pub nitro: bool,
+    /// The cosmetics THIS account wears, rather than one global set: a name style,
+    /// a banner, an effect, a frame. `None` borrows the global [`Larp::look`], which
+    /// is what every file written before this holds, and what the real account wears.
+    pub look: Option<Look>,
+    /// Which Nitro perks this account wears. `None`: the global switches.
+    pub unlocks: Option<NitroUnlocks>,
 }
 
 impl LarpAccount {
@@ -270,6 +276,10 @@ pub struct Look {
     pub effect: Option<String>,
     pub nameplate: Option<String>,
     pub theme: Option<Vec<u32>>,
+    /// The day this profile says it joined Discord, typed by hand (`2014`,
+    /// `8 Apr 2014`): the card prints it instead of the date baked into the id,
+    /// which cannot carry anything before 2015.
+    pub since: Option<String>,
 }
 
 impl Larp {
@@ -377,7 +387,7 @@ impl Larp {
         if !self.nitro_on() {
             return;
         }
-        let l = &self.look;
+        let l = self.worn_look();
         if l.style.is_some() {
             u.display_name_styles = l.style.clone();
         }
@@ -462,9 +472,19 @@ impl Larp {
         if !self.nitro_on() {
             return;
         }
-        let l = &self.look;
+        let l = self.worn_look();
+        let n = self.worn_unlocks();
+        // The join date this profile says it has, which the card prints rather than
+        // the one baked into its id: an id carries nothing before Discord's own epoch
+        // (2015), so a profile claiming 1998 was shown a date it never claimed.
+        if let Some(iso) = l.since.as_deref().map(str::trim).filter(|t| !t.is_empty()).and_then(crate::fake::since_iso) {
+            match p.guild_member.as_mut() {
+                Some(m) => m.joined_at = Some(iso),
+                None => p.guild_member = Some(discord::model::ProfileMember { joined_at: Some(iso), ..Default::default() }),
+            }
+        }
         let meta = p.user_profile.get_or_insert_with(Default::default);
-        if self.nitro.banner {
+        if n.banner {
             if let Some(b) = l.banner.as_deref().map(str::trim).filter(|b| !b.is_empty()) {
                 p.user.banner = Some(b.to_string());
                 meta.banner = Some(b.to_string());
@@ -477,7 +497,7 @@ impl Larp {
                 meta.accent_color = Some(a);
             }
         }
-        if self.nitro.collectibles {
+        if n.collectibles {
             // An effect named by its shop id is worn as Discord wears one (its
             // picture is looked up by that id); one named by its asset is worn as
             // a decoration, which needs nothing but the name.
@@ -515,18 +535,72 @@ impl Larp {
     /// switch on, and that one's own switch on too. `real` is what the account
     /// actually has, which always counts.
     pub fn unlocks(&self, real: u8, f: impl Fn(&NitroUnlocks) -> bool) -> bool {
-        real > 0 || (self.nitro_on() && f(&self.nitro))
+        real > 0 || (self.ready() && f(&self.worn_unlocks()))
+    }
+
+    /// The account being worn, if one is.
+    fn worn(&self) -> Option<&LarpAccount> {
+        let key = self.active.as_deref()?;
+        self.accounts.iter().find(|a| a.key == key)
+    }
+
+    /// The cosmetics in force right now. A worn account wears its OWN set and
+    /// nothing else — a profile starts with no accessories, so one you dressed up
+    /// cannot leak into the next one — and only the real account wears the global
+    /// set written in Settings → LocalNitro.
+    pub fn worn_look(&self) -> std::borrow::Cow<'_, Look> {
+        match self.worn() {
+            Some(a) => std::borrow::Cow::Owned(a.look.clone().unwrap_or_default()),
+            None => std::borrow::Cow::Borrowed(&self.look),
+        }
+    }
+
+    /// The Nitro switches in force right now, the same way.
+    pub fn worn_unlocks(&self) -> std::borrow::Cow<'_, NitroUnlocks> {
+        match self.worn().and_then(|a| a.unlocks.as_ref()) {
+            Some(n) => std::borrow::Cow::Owned(n.clone()),
+            None => std::borrow::Cow::Borrowed(&self.nitro),
+        }
+    }
+
+    /// Where a cosmetic edit belongs: the account being worn keeps its own set, and a
+    /// fresh one starts with NOTHING on. An accessory put on one profile used to land
+    /// on every profile, because there was only one global set; each account now
+    /// carries its own, and only the real account wears the global one.
+    pub fn look_mut(&mut self) -> &mut Look {
+        if let Some(key) = self.active.clone() {
+            if let Some(a) = self.accounts.iter_mut().find(|a| a.key == key) {
+                if a.look.is_none() {
+                    a.look = Some(Look::default());
+                }
+                return a.look.as_mut().expect("filled in just above");
+            }
+        }
+        &mut self.look
+    }
+
+    /// The same, for the Nitro switches.
+    pub fn unlocks_mut(&mut self) -> &mut NitroUnlocks {
+        if let Some(key) = self.active.clone() {
+            if let Some(a) = self.accounts.iter_mut().find(|a| a.key == key) {
+                if a.unlocks.is_none() {
+                    a.unlocks = Some(self.nitro.clone());
+                }
+                return a.unlocks.as_mut().expect("filled in just above");
+            }
+        }
+        &mut self.nitro
     }
 
     /// Whether LocalNitro is doing anything at all.
     pub fn nitro_on(&self) -> bool {
-        self.ready() && self.nitro.enabled
+        self.ready() && self.worn_unlocks().enabled
     }
 
     /// The upload limit to use, in bytes (Discord: 10 MiB without Nitro).
     pub fn upload_bytes(&self) -> u64 {
-        if self.nitro_on() && self.nitro.upload_mb > 10 {
-            self.nitro.upload_mb as u64 * 1024 * 1024
+        if self.nitro_on() && self.worn_unlocks().upload_mb > 10 {
+            self.worn_unlocks().upload_mb as u64 * 1024 * 1024
         } else {
             10 * 1024 * 1024
         }
@@ -622,7 +696,7 @@ impl Larp {
             me.bio = (!account.bio.trim().is_empty()).then(|| account.bio.clone());
             me.banner = account.banner_uri();
             me.accent_color = account.accent;
-            me.premium_type = account.nitro.then_some(2).or_else(|| self.nitro.enabled.then_some(2));
+            me.premium_type = account.nitro.then_some(2).or_else(|| self.worn_unlocks().enabled.then_some(2));
         }
         self.save();
         true

@@ -690,6 +690,7 @@ const NAV: &[(&str, &[Page])] = &[
             page(SettingsTab::FakeConvos, "FakeConvos", icon::FRIENDS, &[]),
             page(SettingsTab::Fun, "Fun", icon::STAR, &[]),
             page(SettingsTab::ClientFlood, "ClientFlood", icon::BOLT, &[]),
+            page(SettingsTab::ReplyForMe, "Reply For Me", icon::BOLT, &[]),
         ],
     ),
     (
@@ -1100,6 +1101,7 @@ impl RustCord {
                             SettingsTab::FakeConvos => self.fakeconvos_tab(ui, &t),
                             SettingsTab::Fun => self.fun_tab(ui, &t),
                             SettingsTab::ClientFlood => self.clientflood_tab(ui, &t),
+                            SettingsTab::ReplyForMe => self.rfm_tab(ui, &t),
                             SettingsTab::DataPrivacy => self.data_privacy_tab(ui, &t),
                             SettingsTab::Messaging => self.messaging_tab(ui, &t),
                             SettingsTab::Notifications => self.notifications_tab(ui, &t),
