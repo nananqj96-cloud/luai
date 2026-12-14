@@ -141,7 +141,7 @@
       .dmsub { font-size: 15px; font-weight: 600; color: var(--ink2); }
       .thread { position: absolute; right: 110px; top: 180px; width: 940px; background: var(--panel); border: 1px solid var(--line); border-radius: 20px; padding: 26px; }
       .bub { display: flex; gap: 12px; align-items: flex-start; margin-bottom: 16px; position: relative; }
-      .bub .bt { background: var(--panel2); border: 1px solid var(--line); border-radius: 14px; padding: 14px 18px; font-size: 21px; max-width: 720px; }
+      .bub .bt { position: relative; background: var(--panel2); border: 1px solid var(--line); border-radius: 14px; padding: 14px 18px; font-size: 21px; width: 640px; }
       .bub.me { flex-direction: row-reverse; }
       .bub.me .bt { background: #5865f22b; border-color: #5865f259; }
       .sign {
@@ -149,7 +149,8 @@
         background: #f0b23214; border: 1px solid #f0b23259; color: var(--gold);
         font-weight: 800; font-size: 19px; opacity: 0;
       }
-      .caret { position: absolute; right: 0; top: 14px; width: 4px; height: 30px; background: var(--blurple); opacity: 0; }
+      /* inside the bubble, so it rides the edge of the reveal rather than drifting */
+      .caret { position: absolute; left: 18px; top: 16px; width: 4px; height: 26px; background: var(--blurple); opacity: 0; display: block; }
 
       /* ---- end ---- */
       .free { font-size: 210px; font-weight: 900; letter-spacing: -0.06em; color: var(--green); }
@@ -258,9 +259,9 @@
         <div class="thread" id="th">
           <div class="bub"><span class="dav"></span><div class="bt">hey are you around?</div></div>
           <div class="bub me"><span class="pav"></span><div>
-            <div class="bt" id="ans">hey! I'm out right now — you can talk to this and I'll see it later</div>
+            <div class="bt" id="ans">hey! I'm out right now — you can talk to this and I'll see it later<i class="caret" id="car"></i></div>
             <div class="sign" id="sign">I am Rohie ai developed by Arena.ai and Foxxy.</div>
-          </div><span class="caret" id="car"></span></div>
+          </div></div>
         </div>
         <div class="cap" id="s4c">it writes as you, so the line is never left out.</div>
       </section>
@@ -378,7 +379,7 @@
       // reflows while it types, and the caret rides the edge of the reveal.
       tl.fromTo("#ans", { clipPath: "inset(0 100% 0 0)" }, { clipPath: "inset(0 0% 0 0)", duration: 2.1, ease: "power1.inOut" }, 34.8);
       tl.set("#car", { opacity: 1 }, 34.8);
-      tl.to("#car", { x: 150, duration: 2.1, ease: "power1.inOut" }, 34.8);
+      tl.to("#car", { x: 596, duration: 2.1, ease: "power1.inOut" }, 34.8);
       // the blink owns opacity for the whole typed line; one tween per property
       tl.to("#car", { opacity: 0.12, duration: 0.17, yoyo: true, repeat: 5, ease: "power1.inOut" }, 34.8);
       tl.to("#car", { opacity: 0, duration: 0.18 }, 36.9);
