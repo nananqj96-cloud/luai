@@ -1040,7 +1040,7 @@ impl RustCord {
         let pos = pos2((screen.center().x - w / 2.0).max(16.0), (screen.center().y - h / 2.0).max(16.0));
         let mut ok = false;
         egui::Area::new(egui::Id::new("beta_notice"))
-            .order(egui::Order::Modal)
+            .order(egui::Order::Foreground)
             .fixed_pos(pos)
             .show(ctx, |ui| {
                 Frame::none().fill(t.bg_primary).rounding(16.0).stroke(Stroke::new(1.0_f32, t.border_subtle)).inner_margin(Margin::same(22.0)).show(ui, |ui| {
@@ -1050,9 +1050,9 @@ impl RustCord {
                         let (dot, _) = ui.allocate_exact_size(vec2(26.0, 26.0), Sense::hover());
                         let r = Rect::from_center_size(dot.center(), vec2(26.0, 26.0));
                         ui.painter().circle_filled(r.center(), 13.0, t.danger.gamma_multiply(0.18));
-                        ui.painter().text(r.center(), Align2::CENTER_CENTER, "!", crate::style::bold(15.0), t.danger);
+                        ui.painter().text(r.center(), Align2::CENTER_CENTER, "!", FontId::proportional(15.0), t.danger);
                         ui.add_space(8.0);
-                        ui.label(RichText::new("ATTENTION!").font(crate::style::bold(18.0)).color(t.header_primary));
+                        ui.label(RichText::new("ATTENTION!").font(FontId::proportional(18.0)).color(t.header_primary));
                     });
                     ui.add_space(14.0);
                     ui.label(RichText::new("You're using an early access version of Discord Rohie by Foxxy. This version is really expected to have bugs.").size(14.5).color(t.text_normal));
@@ -1088,7 +1088,7 @@ impl RustCord {
         ui.horizontal(|ui| {
             let chip = Rect::from_min_size(ui.cursor().min, vec2(84.0, 20.0));
             ui.painter().rect_filled(chip, 6.0, t.danger.gamma_multiply(0.18));
-            ui.painter().text(chip.center(), Align2::CENTER_CENTER, "REALLY BETA", crate::style::bold(11.0), t.danger);
+            ui.painter().text(chip.center(), Align2::CENTER_CENTER, "REALLY BETA", FontId::proportional(11.0), t.danger);
             ui.advance_cursor_after_rect(chip);
             ui.label(RichText::new("It writes as you, from your account, to real people.").size(12.5).color(t.text_muted));
         });
@@ -1101,7 +1101,7 @@ impl RustCord {
         }
         ui.add_space(16.0);
         super::settings::heading(ui, t, "How it talks");
-        super::settings::note(ui, t, "Anything you want. "dry, short sentences, never more than two lines" — it reads this before every answer.");
+        super::settings::note(ui, t, "Anything you want, in any words — dry, short sentences, never more than two lines. It reads this before every answer.");
         let mut per = self.fake.rfm_personality.clone();
         ui.add(TextEdit::multiline(&mut per).desired_rows(3).desired_width(f32::INFINITY).hint_text("personality, tone, how long to keep it").char_limit(1200));
         super::settings::heading(ui, t, "What it should get across");

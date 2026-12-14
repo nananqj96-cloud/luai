@@ -310,7 +310,7 @@ pub struct RustCord {
     /// Fake conversations and the RustyAI chat behind them (see `fake.rs`).
     pub fake: crate::fake::Fake,
     /// What the store's fake rows were built from: when it changes, so do they.
-    fake_fp: u64,
+    pub(crate) fake_fp: u64,
     pub fun: crate::fun::Fun,
     /// Settings → ClientFlood. Its switch, its speed, and the run in progress.
     pub flood: crate::flood::Flood,

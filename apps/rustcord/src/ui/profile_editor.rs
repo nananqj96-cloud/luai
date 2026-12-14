@@ -1127,7 +1127,7 @@ impl RustCord {
         // Worn from larp.json rather than only from Discord's copy: its API keeps a
         // theme for accounts that pay for one, and refuses it for accounts that
         // don't, so a saved theme came straight back off again.
-        if self.larp.nitro_on() && self.larp.look.theme.as_deref().map(|t| t.to_vec()) != d.theme.map(|c| c.to_vec()) {
+        if self.larp.nitro_on() && self.larp.worn_look().theme.as_deref().map(|t| t.to_vec()) != d.theme.map(|c| c.to_vec()) {
             self.larp.look_mut().theme = d.theme.map(|c| c.to_vec());
             self.larp.save();
         }

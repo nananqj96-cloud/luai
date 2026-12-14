@@ -148,16 +148,26 @@ impl RustCord {
             // wears it from larp.json.
             super::settings::heading(ui, t, "Bring your own collectible");
             super::settings::note(ui, t, "Discord's picker only lists what your account owns, and a free account owns nothing. Name the asset instead (the part of https://cdn.discordapp.com/avatar-decoration-presets/NAME.png before the .png) and RustCord wears it here.");
+            super::settings::note(ui, t, "These belong to the profile you are wearing — your own account, or the one under \"Switch Accounts\" — and to no other. A profile you make new has none of them until you set it. Any year from 1 to 9999 works for \"Member since\": the card prints the date you wrote instead of one read out of its id, which cannot go back before 2015.");
             ui.add_space(8.0);
-            let mut deco = self.larp.look.decoration.clone().unwrap_or_default();
-            let mut eff = self.larp.look.effect.clone().unwrap_or_default();
-            let mut since = self.larp.look.since.clone().unwrap_or_default();
+            // Read back from the profile being worn, which is where these are written.
+            let (mut deco, mut eff, mut since) = {
+                let w = self.larp.worn_look();
+                (w.decoration.clone().unwrap_or_default(), w.effect.clone().unwrap_or_default(), w.since.clone().unwrap_or_default())
+            };
             field(ui, t, "Avatar decoration", &mut deco, "e.g. 4127024427878260872", 300);
             field(ui, t, "Profile effect", &mut eff, "the effect's asset name", 300);
+            // Yours, or the larp account being worn: this page edits whichever
+            // profile you are wearing, and only that one.
+            field(ui, t, "Member since", &mut since, "1998, 8 Apr 1998, 1998-04-08…", 32);
             let clean = |s: &str| s.trim().trim_start_matches("https://").rsplit('/').next().unwrap_or("").trim_end_matches(".png").trim_end_matches(".gif").to_string();
-            if self.larp.look.decoration.as_deref().unwrap_or("") != deco
-                || self.larp.look.effect.as_deref().unwrap_or("") != eff
-                || self.larp.look.since.as_deref().unwrap_or("") != since.trim() {
+            let same = {
+                let w = self.larp.worn_look();
+                w.decoration.as_deref().unwrap_or("") == deco.trim()
+                    && w.effect.as_deref().unwrap_or("") == eff.trim()
+                    && w.since.as_deref().unwrap_or("") == since.trim()
+            };
+            if !same {
                 self.larp.look_mut().since = (!since.trim().is_empty()).then(|| since.trim().to_string());
                 self.larp.look_mut().decoration = (!clean(&deco).is_empty()).then(|| clean(&deco));
                 self.larp.look_mut().effect = (!clean(&eff).is_empty()).then(|| clean(&eff));
