@@ -1135,16 +1135,17 @@ impl RustCord {
             }
         });
         ui.add_space(10.0);
-        match self.api_pending.iter().find(|k| k.starts_with("rfm:")) {
-            Some(_) => ui.label(RichText::new("Waiting on the provider…").size(13.0).color(t.text_muted)),
-            None => {
-                let target = self.rfm_target();
-                ui.label(RichText::new(match target {
-                    Some((_, m)) => format!("Next up: "{}"", m.content.chars().take(60).collect::<String>()),
-                    None => "Nothing waiting for an answer.".to_string(),
-                }).size(13.0).color(t.text_muted));
+        let waiting = self.api_pending.iter().any(|k| k.starts_with("rfm:"));
+        let next = if waiting { None } else { self.rfm_target().map(|(_, m)| m.content.chars().take(60).collect::<String>()) };
+        let line = if waiting {
+            "Waiting on the provider…".to_string()
+        } else {
+            match next {
+                Some(text) => format!("Next up: \"{}\"", text),
+                None => "Nothing waiting for an answer.".to_string(),
             }
-        }
+        };
+        ui.label(RichText::new(line).size(13.0).color(t.text_muted));
         if !self.fake.notice.trim().is_empty() {
             ui.add_space(10.0);
             ui.label(RichText::new(self.fake.notice.clone()).size(13.0).color(t.danger));
