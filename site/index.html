@@ -1,0 +1,367 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Discord Rohie — the Discord client that lets you be someone else</title>
+<meta name="description" content="A native Discord client in Rust, free and open source, that adds larp accounts you can switch between, per-profile cosmetics, badge forging, local Nitro, fake conversations and a client-side flood tester.">
+<meta property="og:title" content="Discord Rohie">
+<meta property="og:description" content="Switch larp accounts, wear your own cosmetics, and answer your DMs with your own AI key. Native Rust, free, open source.">
+<meta property="og:image" content="assets/rohie-icon.png">
+<meta property="og:type" content="website">
+<link rel="icon" href="assets/rohie-icon.png">
+<link rel="preconnect" href="https://github.com">
+<style>
+:root{
+  --bg:#0b0c10; --bg2:#111318; --panel:#16181f; --panel2:#1c1f28;
+  --line:#262a36; --line2:#323746;
+  --ink:#eef0f5; --ink2:#b6bccb; --ink3:#8891a3;
+  --blurple:#5865f2; --blurple2:#7983f5; --green:#23a55a; --red:#f23f43; --gold:#f0b232;
+  --r:14px; --max:1120px;
+  --sans:"Inter","Segoe UI",system-ui,-apple-system,Roboto,Arial,sans-serif;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--sans);font-size:16px;line-height:1.6;-webkit-font-smoothing:antialiased}
+a{color:var(--blurple2);text-decoration:none}
+a:hover{text-decoration:underline}
+.wrap{max-width:var(--max);margin:0 auto;padding:0 22px}
+h1,h2,h3{line-height:1.15;letter-spacing:-.02em;margin:0}
+h1{font-size:clamp(34px,5.4vw,58px);font-weight:800}
+h2{font-size:clamp(24px,3.2vw,34px);font-weight:800}
+h3{font-size:19px;font-weight:700}
+p{margin:0 0 14px}
+.dim{color:var(--ink2)}
+.small{font-size:14px;color:var(--ink3)}
+.kicker{font-size:12px;font-weight:800;letter-spacing:.14em;text-transform:uppercase;color:var(--blurple2)}
+
+/* header */
+header{position:sticky;top:0;z-index:20;background:#0b0c10d9;backdrop-filter:blur(12px);border-bottom:1px solid var(--line)}
+nav{display:flex;align-items:center;gap:26px;height:64px}
+.brand{display:flex;align-items:center;gap:10px;font-weight:800;color:var(--ink);font-size:17px;letter-spacing:-.01em}
+.brand img{width:30px;height:30px;border-radius:9px;display:block}
+.navlinks{display:flex;gap:22px;margin-left:auto;font-size:14.5px;font-weight:600}
+.navlinks a{color:var(--ink2)}
+.navlinks a:hover{color:var(--ink);text-decoration:none}
+.btn{display:inline-flex;align-items:center;gap:9px;padding:11px 18px;border-radius:11px;font-weight:700;font-size:15px;border:1px solid transparent;transition:transform .12s ease,background .12s ease,box-shadow .12s ease}
+.btn:hover{text-decoration:none;transform:translateY(-1px)}
+.btn-primary{background:var(--blurple);color:#fff;box-shadow:0 10px 26px -12px #5865f2cc}
+.btn-primary:hover{background:#4a56e0}
+.btn-ghost{border-color:var(--line2);color:var(--ink);background:#ffffff08}
+.btn-ghost:hover{background:#ffffff12}
+.btn small{display:block;font-weight:600;font-size:11.5px;color:#ffffffb3;line-height:1.2}
+
+/* hero */
+.hero{position:relative;overflow:hidden;padding:76px 0 34px}
+.hero:before,.hero:after{content:"";position:absolute;border-radius:50%;filter:blur(90px);opacity:.5;z-index:0}
+.hero:before{width:520px;height:520px;left:-120px;top:-190px;background:#5865f245}
+.hero:after{width:460px;height:460px;right:-140px;top:40px;background:#23a55a2b}
+.hero .wrap{position:relative;z-index:1}
+.hero-grid{display:grid;grid-template-columns:1.05fr .95fr;gap:44px;align-items:center}
+.hero p.lead{font-size:19px;color:var(--ink2);max-width:56ch}
+.cta{display:flex;flex-wrap:wrap;gap:12px;margin:24px 0 12px}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}
+.chip{border:1px solid var(--line2);background:#ffffff0a;border-radius:999px;padding:6px 12px;font-size:12.5px;font-weight:700;color:var(--ink2)}
+
+/* window mock */
+.window{border:1px solid var(--line2);border-radius:16px;overflow:hidden;background:#20222a;box-shadow:0 44px 90px -34px #000000d0;transform:perspective(1400px) rotateY(-7deg) rotateX(2deg)}
+.titlebar{display:flex;align-items:center;gap:8px;padding:9px 12px;background:#2b2d36;border-bottom:1px solid #35384}
+.dot{width:11px;height:11px;border-radius:50%}
+.cols{display:grid;grid-template-columns:56px 150px 1fr;min-height:320px;font-size:12.5px}
+.servercol{background:#1a1c22;display:flex;flex-direction:column;align-items:center;gap:9px;padding:12px 0;border-right:1px solid #262932}
+.sv{width:36px;height:36px;border-radius:12px;background:#31343f;display:grid;place-items:center;color:#aab1c2;font-weight:800;font-size:12px}
+.sv.on{border-radius:12px;background:var(--blurple);color:#fff}
+.sv.pill{border-radius:50%/50%}
+.chan{background:#20222a;border-right:1px solid #2a2d38;padding:12px 10px}
+.chan h4{margin:0 0 8px;font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:#8C9099}
+.chan div{padding:6px 8px;border-radius:7px;color:#a8adb9;margin-bottom:3px;cursor:default}
+.chan div.on{background:#34374180;color:#fff}
+.chat{background:#31333a;padding:14px 16px;display:flex;flex-direction:column;gap:13px}
+.msg{display:flex;gap:11px;align-items:flex-start}
+.av{width:32px;height:32px;border-radius:50%;flex:0 0 auto;background:linear-gradient(140deg,#5865f2,#23a55a)}
+.av.b{background:linear-gradient(140deg,#f0b232,#f23f43)}
+.who{font-weight:800;color:#fff;font-size:13px}
+.who span{font-weight:600;color:#8C9099;font-size:11px;margin-left:7px}
+.txt{color:#d6d9e0;font-size:12.5px}
+.badges{display:flex;gap:4px;margin-top:5px}
+.bdg{width:16px;height:16px;border-radius:5px;background:#43454d;font-size:9px;display:grid;place-items:center;color:#c9cdd6}
+.userbox{display:flex;align-items:center;gap:9px;padding:9px 12px;background:#2b2d36;border-top:1px solid #23252c}
+.userbox .av{width:28px;height:28px}
+.un{font-weight:800;font-size:12.5px;color:#fff}
+.um{font-size:11px;color:#8C9099}
+.bars{margin-left:auto;display:flex;gap:7px}
+.bar{width:16px;height:16px;border-radius:4px;background:#4a4d57}
+
+/* sections */
+section{padding:72px 0}
+section.alt{background:var(--bg2);border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+.head{max-width:70ch;margin-bottom:34px}
+.head p{margin-top:12px}
+.grid{display:grid;gap:18px}
+.g3{grid-template-columns:repeat(3,1fr)}
+.g2{grid-template-columns:repeat(2,1fr)}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:22px}
+.card:hover{border-color:var(--line2)}
+.card .ic{width:38px;height:38px;border-radius:11px;background:#5865f226;display:grid;place-items:center;margin-bottom:14px;font-size:19px}
+.card h3{margin-bottom:7px}
+.card p{color:var(--ink2);font-size:14.5px;margin:0}
+.card .tag{display:inline-block;margin-top:13px;font-size:11.5px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--gold)}
+.shot{border:1px solid var(--line);border-radius:var(--r);overflow:hidden;background:var(--panel)}
+.shot img{display:block;width:100%;height:auto}
+.shot figcaption{padding:12px 15px;font-size:13.5px;color:var(--ink3);border-top:1px solid var(--line)}
+
+/* switch demo */
+.switcher{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+.acct{border:1px solid var(--line);background:var(--panel);border-radius:var(--r);padding:16px;display:flex;gap:12px;align-items:center}
+.acct .av{width:40px;height:40px}
+.acct b{display:block;font-size:15px}
+.acct span{font-size:12.5px;color:var(--ink3)}
+.acct.on{border-color:var(--blurple);background:#5865f21a}
+.pill{margin-left:auto;font-size:11px;font-weight:800;padding:4px 9px;border-radius:999px;background:#23a55a26;color:#4ec98a}
+
+/* notice */
+.notice{border:1px solid #f0b23259;background:#f0b23214;border-radius:var(--r);padding:20px 22px}
+.notice h3{color:var(--gold);margin-bottom:8px}
+.notice p{color:var(--ink2);font-size:14.5px;margin:0}
+.red{border-color:#f23f4359;background:#f23f4314}
+.red h3{color:#ff7b7e}
+
+/* faq */
+details{border-bottom:1px solid var(--line);padding:16px 0}
+summary{cursor:pointer;font-weight:700;font-size:16.5px;list-style:none;display:flex;gap:12px;align-items:center}
+summary::-webkit-details-marker{display:none}
+summary:before{content:"+";color:var(--blurple2);font-weight:800;font-size:20px;width:16px}
+details[open]summary:before{content:"–"}
+details p{margin:12px 0 0;color:var(--ink2);font-size:15px;max-width:78ch}
+
+footer{border-top:1px solid var(--line);padding:40px 0 56px;background:var(--bg2)}
+.fgrid{display:flex;flex-wrap:wrap;gap:26px;align-items:center;justify-content:space-between}
+ul{margin:0;padding:0;list-style:none}
+li{margin-bottom:6px;font-size:14px;color:var(--ink2)}
+@media (max-width:960px){
+  .hero-grid,.g3,.g2,.switcher{grid-template-columns:1fr}
+  .cols{grid-template-columns:48px 118px 1fr}
+  .navlinks{display:none}
+  section{padding:54px 0}
+}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="wrap">
+    <nav>
+      <a class="brand" href="#top"><img src="assets/rohie-icon.png" alt="">Discord Rohie</a>
+      <div class="navlinks">
+        <a href="#larp">Larp accounts</a>
+        <a href="#features">Everything else</a>
+        <a href="#shots">Screenshots</a>
+        <a href="#honest">What it isn't</a>
+        <a href="#faq">FAQ</a>
+      </div>
+      <a class="btn btn-primary" href="https://github.com/nananqj96-cloud/luai/releases/download/larp-windows-latest/RustCordSetup-0.4.48.exe">Download<small>Windows · 24.5 MB</small></a>
+    </nav>
+  </div>
+</header>
+
+<main id="top">
+
+<section class="hero">
+  <div class="wrap">
+    <div class="hero-grid">
+      <div>
+        <div class="kicker">Early access · free · open source</div>
+        <h1>One client.<br>As many of you<br>as you like.</h1>
+        <p class="lead">Discord Rohie is a native Discord client written in Rust — no Electron, no browser engine — and it does the thing the official app won't: <b>switch between larp accounts</b> in place, each one wearing its own name, picture, badges, banner, name style, profile effect and join date.</p>
+        <div class="cta">
+          <a class="btn btn-primary" href="https://github.com/nananqj96-cloud/luai/releases/download/larp-windows-latest/RustCordSetup-0.4.48.exe">Download for Windows</a>
+          <a class="btn btn-ghost" href="https://github.com/nananqj96-cloud/luai">Source on GitHub</a>
+        </div>
+        <p class="small">Version 0.4.48 · installer builds on every push · Android APK in the same repository.</p>
+        <div class="chips">
+          <span class="chip">Account Larp</span><span class="chip">BadgeForge</span><span class="chip">LocalNitro</span>
+          <span class="chip">Fake conversations</span><span class="chip">Reply For Me (beta)</span><span class="chip">ClientFlood</span>
+        </div>
+      </div>
+
+      <!-- the app, drawn as it actually looks -->
+      <figure class="window" aria-label="Discord Rohie with a larp account worn">
+        <div class="titlebar">
+          <i class="dot" style="background:#f23f43"></i><i class="dot" style="background:#f0b232"></i><i class="dot" style="background:#23a55a"></i>
+          <span class="small" style="margin-left:8px">Discord Rohie — general</span>
+        </div>
+        <div class="cols">
+          <div class="servercol">
+            <span class="sv pill" style="border-radius:12px;background:#31343f">D</span>
+            <span class="sv on">R</span>
+            <span class="sv">＋</span>
+          </div>
+          <div class="chan">
+            <h4>Foxxy HQ</h4>
+            <div># general</div>
+            <div class="on"># larp-testing</div>
+            <div># bug-reports</div>
+            <h4 style="margin-top:14px">Direct messages</h4>
+            <div class="on">RustyAI</div>
+            <div>Mira</div>
+            <div>dev_null</div>
+          </div>
+          <div class="chat">
+            <div class="msg"><span class="av"></span><div>
+              <div class="who">Rohie <span>Today at 19:04</span></div>
+              <div class="txt">switched accounts and my badges, banner and name style came with me</div>
+              <div class="badges"><span class="bdg">N</span><span class="bdg">S</span><span class="bdg">+</span></div>
+            </div></div>
+            <div class="msg"><span class="av b"></span><div>
+              <div class="who">Mira <span>Today at 19:05</span></div>
+              <div class="txt">member since 1998?? how</div>
+            </div></div>
+            <div class="msg"><span class="av"></span><div>
+              <div class="who">Rohie <span>Today at 19:05</span></div>
+              <div class="txt">I typed it. the card prints the date you wrote, not the one in the id</div>
+            </div></div>
+            <div class="userbox" style="margin-top:auto;border-radius:9px">
+              <span class="av"></span>
+              <div><span class="un">Rohie</span><div class="um">@rohie · she/her</div></div>
+              <div class="bars"><i class="bar"></i><i class="bar"></i><i class="bar"></i></div>
+            </div>
+          </div>
+        </div>
+      </figure>
+    </div>
+  </div>
+</section>
+
+<section id="larp">
+  <div class="wrap">
+    <div class="head">
+      <div class="kicker">Account Larp</div>
+      <h2>Switch accounts. Actually switch.</h2>
+      <p class="dim">Every larp account joins Discord's own <b>Switch Accounts</b> list beside your saved logins. Pick one and the whole client changes: name, username, pronouns, bio, picture, banner, accent colour, badges, Nitro badge, cosmetics and join date — until you pick another. Nothing about them is sent anywhere, and none of them is a login: there is no token for a larp account and the OS credential store is never touched for one.</p>
+    </div>
+    <div class="switcher">
+      <div class="acct"><span class="av"></span><div><b>Rohie</b><span>@rohie · you</span></div></div>
+      <div class="acct on"><span class="av b"></span><div><b>Foxxy</b><span>@foxxy · in use</span></div><span class="pill">Worn now</span></div>
+      <div class="acct"><span class="av" style="background:linear-gradient(140deg,#23a55a,#5865f2)"></span><div><b>alt_04</b><span>@alt_04 · no accessories set</span></div></div>
+    </div>
+    <div class="grid g3" style="margin-top:22px">
+      <div class="card"><div class="ic">🎭</div><h3>Each one is its own person</h3><p>A new account starts with nothing on. A banner, a name style, a theme, an effect or a frame set while you're wearing it belongs to that profile alone — it no longer lands on every account you have.</p></div>
+      <div class="card"><div class="ic">🖼️</div><h3>Pictures from your own files</h3><p>Pick a picture and a banner from disk for each account, or leave them empty and take Discord's default avatar. The account panel, the member list and the title bar all wear the same identity.</p></div>
+      <div class="card"><div class="ic">📅</div><h3>Any join date you like</h3><p>Type <code>1998</code>, <code>8 Apr 1998</code> or <code>1998-04-08</code>. Profiles print the date you wrote instead of deriving one from an id, which is how a made-up account looked brand new no matter what you said.</p></div>
+    </div>
+    <p class="small" style="margin-top:20px">Wearing an account hides your direct messages, the way a second login would. A confirmation gate stands in front of all of it, and one click at the top of the page puts everything back.</p>
+  </div>
+</section>
+
+<section class="alt" id="features">
+  <div class="wrap">
+    <div class="head">
+      <div class="kicker">Everything else in Settings → Larp</div>
+      <h2>Five pages, all of them on this PC.</h2>
+    </div>
+    <div class="grid g3">
+      <div class="card"><div class="ic">🏅</div><h3>BadgeForge</h3><p>Discord's own badge list, one switch per entry, with its name, description, tier and picture. Anything retired can be added by hand by id. Only your profile row shows them.</p></div>
+      <div class="card"><div class="ic">💎</div><h3>LocalNitro</h3><p>A switch per Nitro feature instead of one big one: animated emoji, external emoji, stickers, the 4000-character box, upload limit, banners, effects, name styles, animated avatars, HD camera, soundboard, themes.</p><span class="tag">per profile</span></div>
+      <div class="card"><div class="ic">💬</div><h3>Fake conversations</h3><p>People who don't exist, in your DM list, with a bio, badges, a banner and a transcript that survives a restart. Give each one a personality, or wire them to your own AI key.</p></div>
+      <div class="card"><div class="ic">🤖</div><h3>Reply For Me <span class="small">· really beta</span></h3><p>Your key answers the newest DM you haven't replied to, in the voice and with the message you write. Every reply ends with the same line, always, so nobody thinks they're talking to a person.</p><span class="tag">off by default</span></div>
+      <div class="card"><div class="ic">🌊</div><h3>ClientFlood</h3><p>Messages made on this PC and sent nowhere, for testing how the client behaves under load. Pick a pace, watch the counter, cancel it whenever.</p></div>
+      <div class="card"><div class="ic">⚡</div><h3>The client itself</h3><p>Servers, channels, threads, replies, reactions, uploads, calls, the store, keybinds, themes, search, an in-app process viewer. A fork of RustCord, which is why it opens fast and idles small.</p></div>
+    </div>
+  </div>
+</section>
+
+<section id="shots">
+  <div class="wrap">
+    <div class="head">
+      <div class="kicker">Screenshots</div>
+      <h2>It looks like Discord, because it is trying to be.</h2>
+      <p class="dim">Real captures from the build in the installer.</p>
+    </div>
+    <div class="grid g2">
+      <figure class="shot"><img src="assets/chat.png" alt="A channel of messages in Discord Rohie" loading="lazy"><figcaption>Chat: replies, reactions, embeds and code blocks.</figcaption></figure>
+      <figure class="shot"><img src="assets/profile.png" alt="A profile popout with badges" loading="lazy"><figcaption>A profile card: badges, member since, name style.</figcaption></figure>
+      <figure class="shot"><img src="assets/themes.png" alt="The theme picker" loading="lazy"><figcaption>Themes, including the Nitro ones LocalNitro unlocks.</figcaption></figure>
+      <figure class="shot"><img src="assets/process-viewer.png" alt="The in-app process viewer" loading="lazy"><figcaption>The process viewer — what the client is doing right now.</figcaption></figure>
+    </div>
+  </div>
+</section>
+
+<section class="alt" id="honest">
+  <div class="wrap">
+    <div class="head">
+      <div class="kicker">Read this before you install</div>
+      <h2>What this is not.</h2>
+    </div>
+    <div class="grid g2">
+      <div class="notice red">
+        <h3>It is not Discord's client</h3>
+        <p>Discord's Terms of Service don't allow clients that aren't theirs, and Discord can disable an account for using one. Everything here is worse-aligned than the client itself: use an account you're willing to lose, on a PC you don't mind wiping. Reports and questions: <a href="mailto:bambuss499@gmail.com">bambuss499@gmail.com</a>.</p>
+      </div>
+      <div class="notice">
+        <h3>Nothing becomes real</h3>
+        <p>A forged badge isn't on your account. A larp account isn't a login. A profile effect you don't own stays yours alone — Discord's servers were never told, so the official app and everyone else's screen shows what you actually have. That's the whole point, and the hard limit.</p>
+      </div>
+      <div class="notice">
+        <h3>Per-PC, and only yours</h3>
+        <p>All of it lives in <code>larp.json</code>, <code>fake.json</code> and <code>fun.json</code> in this app's config folder, and in RustCord's memory. Delete the files and you're back where you started. Nothing is uploaded, nothing is shared between users, and no feature is in the upstream public builds.</p>
+      </div>
+      <div class="notice">
+        <h3>It's early access</h3>
+        <p>The app tells you so the moment you enter Discord, and it means it: this build is expected to have bugs. It also means your own conversations are never thrown away — the client keeps a second copy of your made-up people and restores it if a write goes wrong.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="faq">
+  <div class="wrap">
+    <div class="head">
+      <div class="kicker">FAQ</div>
+      <h2>Questions people actually ask.</h2>
+    </div>
+    <details><summary>Will anyone see my larp account?</summary><p>No. It exists in <code>larp.json</code> on this PC and in the client's memory. Discord is never told it exists — no token, no request, no presence. The official app and every other user see your real profile.</p></details>
+    <details><summary>Why does a fresh account have no accessories?</summary><p>Because the alternative was worse. Cosmetics used to be one global set, so dressing up one profile dressed up all of them. Each account now carries its own set, empty until you change it, and only your real account wears the global set from Settings → LocalNitro.</p></details>
+    <details><summary>Does it work on Linux, macOS or Android?</summary><p>The client does; the Larp pages are Windows-first and the installer is Windows. An Android build is produced by the same repository. Everything is open source, so building the fork for your own platform is a cargo invocation.</p></details>
+    <details><summary>Where do my API keys go?</summary><p>Reply For Me and the AI in fake conversations talk to the provider you pick — Xkiro, OpenRouter, Gemini or your own https endpoint — with the key you stored on this PC. They never go through Discord, and no message is sent to Discord that you didn't approve.</p></details>
+    <details><summary>How do I get rid of it?</summary><p>Settings → Larp → the notice at the top has a switch to turn the whole thing off, and closing the app then deleting <code>larp.json</code> and <code>fake.json</code> removes every trace of it. Your real account's data is untouched.</p></details>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <div class="head" style="margin-bottom:22px">
+      <div class="kicker">Get it</div>
+      <h2>Free, open source, and no, it isn't paid.</h2>
+      <p class="dim">The installer asks you to read the notice above before it installs anything. Silent installs print it to the console instead.</p>
+    </div>
+    <div class="cta">
+      <a class="btn btn-primary" href="https://github.com/nananqj96-cloud/luai/releases/download/larp-windows-latest/RustCordSetup-0.4.48.exe">Download RustCordSetup-0.4.48.exe</a>
+      <a class="btn btn-ghost" href="https://github.com/nananqj96-cloud/luai/releases">All builds &amp; checksums</a>
+      <a class="btn btn-ghost" href="mailto:bambuss499@gmail.com">Found a bug? Tell me</a>
+    </div>
+  </div>
+</section>
+
+</main>
+
+<footer>
+  <div class="wrap fgrid">
+    <div>
+      <a class="brand" href="#top"><img src="assets/rohie-icon.png" alt="">Discord Rohie</a>
+      <p class="small" style="margin-top:10px;max-width:46ch">A fork of <a href="https://github.com/VRonGitHub/RustCord">RustCord</a>. Not affiliated with Discord Inc. Discord is a trademark of Discord Inc.</p>
+    </div>
+    <ul>
+      <li><a href="https://github.com/nananqj96-cloud/luai">Source</a></li>
+      <li><a href="https://github.com/nananqj96-cloud/luai/releases">Releases</a></li>
+      <li><a href="https://github.com/nananqj96-cloud/luai/blob/arena/d52e7c87-luai/docs/larp.md">Larp documentation</a></li>
+    </ul>
+    <ul>
+      <li><a href="mailto:bambuss499@gmail.com">bambuss499@gmail.com</a></li>
+      <li>Licensed under the MIT licence</li>
+      <li>Use at your own risk.</li>
+    </ul>
+  </div>
+</footer>
+
+</body>
+</html>
