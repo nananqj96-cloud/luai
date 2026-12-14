@@ -280,7 +280,7 @@ pub fn art(icon: &str) -> Option<&str> {
 /// What an art-less badge looks like: (glyph, colour), from its slug or name.
 /// Discord keys its own list by snowflake, so these are the badges RustCord knows by
 /// word; the first match wins, and anything else gets a plain starred disc.
-pub fn mark(id: &str, name: &str) -> (char, Color32) {
+pub fn mark(id: &str, name: &str) -> (&'static str, Color32) {
     let key = format!("{} {}", id, name).to_lowercase();
     const KNOWN: [(&str, &str, u32); 22] = [
         ("certified_moderator", icon::SHIELD, 0x23a55a),

@@ -435,14 +435,6 @@ fn short_date(ms: u64) -> std::rc::Rc<str> {
     crate::dates::cached((ms / 1000) as i64, crate::dates::Shown::Format(crate::dates::Format::ShortMonthDate))
 }
 
-/// One account under a full profile's Connections, as Discord draws it
-/// (web module 364152, measured 2026-11-27): the platform's logo on a 24 px
-/// white tile (its name on hover), then the account name with ↗, a link
-/// when the platform has profile pages, "Member since …" and what the
-/// platform shares, in 10 px.
-fn connection_row(ui: &mut Ui, t: &crate::style::Theme, a: &discord::model::ConnectedAccount) {
-    use super::brand_icons::{self as brand, Fact}
-
 /// The join date a profile states, from whichever of its two places keeps one.
 fn stated_join<'a>(profile: Option<&'a discord::model::UserProfile>, member: Option<&'a discord::model::ProfileMember>) -> Option<&'a str> {
     member
@@ -462,7 +454,15 @@ fn member_since(user: &discord::model::User, stated: Option<&str>) -> String {
         Some(d) => crate::dates::cached(d.timestamp(), crate::dates::Shown::Format(crate::dates::Format::ShortMonthDate)),
         None => short_date(user.id.timestamp_ms()),
     }
-};
+}
+
+/// One account under a full profile's Connections, as Discord draws it
+/// (web module 364152, measured 2026-11-27): the platform's logo on a 24 px
+/// white tile (its name on hover), then the account name with ↗, a link
+/// when the platform has profile pages, "Member since …" and what the
+/// platform shares, in 10 px.
+fn connection_row(ui: &mut Ui, t: &crate::style::Theme, a: &discord::model::ConnectedAccount) {
+    use super::brand_icons::{self as brand, Fact};
     const NAME_H: f32 = 18.0;
     let meta = a.metadata.as_ref();
     let since = meta.and_then(|m| m.get("created_at")).and_then(|v| v.as_str()).and_then(|s| {

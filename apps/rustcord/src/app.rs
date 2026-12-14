@@ -3706,7 +3706,7 @@ impl RustCord {
         for dm in &self.fake.list {
             for who in [dm.person_id(), dm.id()] {
                 self.profiles.retain(|(u, _), _| *u != who);
-                self.profile_requested.retain(|(u, _), *u != who);
+                self.profile_requested.retain(|(u, _)| *u != who);
             }
         }
         for dm in self.fake.list.clone() {
