@@ -1495,6 +1495,10 @@ impl RustCord {
 
     /// Drop everything fetched for the session (fetched again as needed).
     fn forget_loaded(&mut self) {
+        // Fake conversations live in the store like anything else fetched, so this
+        // wipes them; without this line the fingerprint below would still match and
+        // they would never be put back.
+        self.fake_fp = 0;
         self.profiles.clear();
         self.profile_requested.clear();
         self.guild_profiles.clear();
@@ -3684,7 +3688,14 @@ impl RustCord {
     pub(crate) fn install_fakes(&mut self) {
         let Some(me) = self.store.me.clone() else { return };
         let fp = fake_fingerprint(&self.fake.list, me.id);
-        if fp == self.fake_fp {
+        // The fingerprint says the saved list hasn't changed — it says nothing about
+        // whether what is in it is still on screen. Discord's READY replaces the
+        // channel map, and that took the fake conversations with it: the list was
+        // unchanged, so nothing put them back, and a conversation written yesterday
+        // was simply gone until the app was restarted a second time. So they are
+        // reinstalled whenever one of their channels is missing.
+        let missing = self.fake.list.iter().any(|dm| !self.store.channels.contains_key(&dm.id()));
+        if fp == self.fake_fp && !missing {
             return;
         }
         self.fake_fp = fp;

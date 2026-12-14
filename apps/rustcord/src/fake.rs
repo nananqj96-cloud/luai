@@ -25,6 +25,10 @@ use discord::model::{channel_kind, Channel, Id, Message, ProfileBadge, ProfileMe
 use serde::{Deserialize, Serialize};
 
 const FILE: &str = "fake.json";
+/// The last list that had anything in it. A conversation takes minutes to write and
+/// is worth a second copy: if `fake.json` is ever lost, unreadable, or left empty by
+/// a save that raced a shutdown, the conversations come back from here.
+const BACKUP: &str = "fake.bak.json";
 
 /// How many fake conversations a profile holds. The ids have room for far more;
 /// this is a sanity limit on the list, not a technical one.
@@ -470,11 +474,29 @@ pub struct Key {
 }
 
 impl Fake {
+    /// A saved list read back, whatever state the file is in.
+    fn read(path: &std::path::Path) -> Option<Self> {
+        let b = std::fs::read(path).ok()?;
+        serde_json::from_slice(&b).ok()
+    }
+
     pub fn load() -> Self {
         let Some(dir) = crate::paths::config_dir() else { return Self::default() };
-        match std::fs::read(dir.join(FILE)) {
-            Ok(b) => serde_json::from_slice(&b).unwrap_or_default(),
-            Err(_) => Self::default(),
+        match Self::read(&dir.join(FILE)) {
+            // What the file says, even when it says nothing: an emptied list is what
+            // deleting every conversation writes, and it must stay deleted.
+            Some(f) => f,
+            // No file, or one that won't parse. The backup is the last list that had
+            // something in it, which is the difference between a bad save and losing
+            // an afternoon of work.
+            None => match Self::read(&dir.join(BACKUP)) {
+                Some(f) => {
+                    let out = f.clone();
+                    out.save();
+                    f
+                }
+                None => Self::default(),
+            },
         }
     }
 
@@ -483,8 +505,16 @@ impl Fake {
         let _ = std::fs::create_dir_all(&dir);
         if let Ok(json) = serde_json::to_vec_pretty(self) {
             let tmp = dir.join(format!("{FILE}.tmp"));
-            if std::fs::write(&tmp, json).is_ok() {
+            if std::fs::write(&tmp, &json).is_ok() {
                 let _ = std::fs::rename(&tmp, dir.join(FILE));
+            }
+            // Only ever a list with something in it, so the copy can't be wiped by a
+            // save that ran while everything was being deleted.
+            if !self.list.is_empty() {
+                let btmp = dir.join(format!("{BACKUP}.tmp"));
+                if std::fs::write(&btmp, json).is_ok() {
+                    let _ = std::fs::rename(&btmp, dir.join(BACKUP));
+                }
             }
         }
     }
