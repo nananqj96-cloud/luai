@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Discord Rohie
+GenericName=Discord Client
+Comment=A lightweight, native Discord client (Discord Rohie)
+Exec=rustcord
+Icon=rustcord
+Terminal=false
+Categories=Network;InstantMessaging;Chat;
+StartupWMClass=rustcord

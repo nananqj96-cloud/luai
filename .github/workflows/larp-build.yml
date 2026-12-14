@@ -1,0 +1,226 @@
+# This fork's compile check. It exists because rustc's errors normally only
+# reach the run's log file, and that log is served from a host this workspace
+# can't reach — the annotations API works, so every compiler error is posted as
+# one and the build can be read back from `api.github.com`.
+#
+# `windows` also produces the actual deliverable: RustCord, the uninstaller and
+# RustCordSetup.exe, the way upstream's build-installer.cmd does.
+name: Larp build (Windows installer)
+
+on:
+  push:
+    branches: [arena/d52e7c87-luai]
+    # Editing CI or docs must not cost another 20-minute installer build; the
+    # Android job is iterated on often while the port is being attempted.
+    paths-ignore:
+      - ".github/**"
+      - "docs/**"
+  pull_request:
+    paths-ignore:
+      - ".github/**"
+      - "docs/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: never
+
+jobs:
+  # Fast: type-check everything before spending 20 minutes on a release build.
+  # Windows only, as asked: this fork builds Windows and Android and nothing else.
+  # The Linux and macOS workflows that came with the import are parked in
+  # .github/disabled-workflows/ (move them back to .github/workflows/ to rearm).
+  check:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Install NASM
+        shell: pwsh
+        run: |
+          choco install nasm --no-progress -y
+          "C:\Program Files\NASM" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Check
+        # `--locked` is off, unlike upstream's build: this fork is mid-port and
+        # adds target-specific dependencies (android-activity's activity feature),
+        # which the committed Cargo.lock does not describe yet. The lock is
+        # refreshed once the port settles; until then resolution happens here.
+        shell: bash
+        env:
+          RUSTCORD_REGISTRY_URL: ${{ secrets.RUSTCORD_REGISTRY_URL }}
+        run: |
+          set +e
+          cargo check --workspace --message-format=json > check.json 2> check.err
+          code=$?
+          set -e
+          python3 .github/workflows/report-errors.py check.json
+          echo "--- last of stderr ---"
+          tail -c 2000 check.err
+          exit $code
+
+  # The deliverable, and the only place apps/setup's real code is compiled.
+  windows:
+    runs-on: windows-2025
+    needs: check
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Install NASM
+        shell: pwsh
+        run: |
+          choco install nasm --no-progress -y
+          "C:\Program Files\NASM" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Build the installer
+        shell: cmd
+        # build-installer.cmd writes dist\RustCordSetup-<version>.exe. Its cargo
+        # output goes to a log as well, so a failure can be reported.
+        run: build-installer.cmd > build.log 2>&1
+
+      - name: Report what failed
+        if: failure()
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import re
+          text = open('build.log', encoding='utf-8', errors='replace').read()
+          blocks = re.findall(r"^error(?:\[E\d{4}\])?: (.+?)((?:\n(?:   .*\n| *\||\n))+)", text, re.M)
+          n = 0
+          for first, rest in blocks:
+              if n >= 40:
+                  break
+              m = (first + " " + rest).replace("\r", "").replace("\n", " | ")[:500]
+              m = m.replace("%", "%25").replace("\n", "%0A")
+              loc = re.search(r"-->\s+([^\s:]+):(\d+):(\d+)", rest)
+              where = f" file={loc.group(1)},line={loc.group(2)}," if loc else "::"
+              print(f"::error{where}col=0::{m}")
+              n += 1
+          print(f"::notice::reported {n} errors from build.log")
+          PY
+          tail -c 3000 build.log
+
+      - name: Check the programs need nothing a fresh Windows lacks
+        # A fresh Windows has no Visual C++ Redistributable: RustCord, the
+        # installer and the uninstaller carry the C runtime inside them
+        # (.cargo/config.toml). And the building PC's user folder stays out
+        # of them (build-installer.cmd's path remapping).
+        run: |
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath
+          $dumpbin = (Get-ChildItem "$vs\VC\Tools\MSVC\*\bin\Hostx64\x64\dumpbin.exe" | Select-Object -Last 1).FullName
+          $userFolder = "(?i)users[\\/]+$([regex]::Escape((Split-Path $env:USERPROFILE -Leaf)))"
+          $failed = $false
+          foreach ($exe in 'target\release\rustcord.exe', 'target\release\rustcord-uninstall.exe', (Get-Item dist\RustCordSetup-*.exe).FullName) {
+            $name = Split-Path $exe -Leaf
+            $dlls = & $dumpbin /nologo /dependents $exe | Where-Object { $_ -match '^\s+\S+\.dll\s*$' } | ForEach-Object { $_.Trim() }
+            if (-not $dlls) { throw "dumpbin listed no DLLs for $name" }
+            $runtime = $dlls | Where-Object { $_ -match '^(vcruntime|msvcp|concrt|vccorlib|vcomp)' }
+            if ($runtime) {
+              "::error::$name needs $($runtime -join ', ') from the Visual C++ Redistributable"
+              $failed = $true
+            }
+            $text = [Text.Encoding]::Latin1.GetString([IO.File]::ReadAllBytes((Resolve-Path $exe)))
+            if ($text -match $userFolder) {
+              "::error::$name contains the building PC's user folder ($($Matches[0]))"
+              $failed = $true
+            }
+            "$name loads: $($dlls -join ', ')"
+          }
+          if ($failed) { exit 1 }
+
+      - name: Install and remove it silently, as winget and scripts do
+        run: |
+          $setup = Get-Item dist\RustCordSetup-*.exe
+          $version = $setup.BaseName -replace '^RustCordSetup-'
+          $dir = "$env:RUNNER_TEMP\RustCord"
+          $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\RustCord'
+          function Wait-Exit($process, $what) {
+            $null = $process.Handle
+            if (-not $process.WaitForExit(120000)) { $process.Kill(); throw "$what was still running after 2 minutes" }
+            if ($process.ExitCode -ne 0) { throw "$what failed (exit code $($process.ExitCode))" }
+          }
+          Wait-Exit (Start-Process $setup.FullName -ArgumentList '/S', '--dir', "`"$dir`"", '--no-desktop', '--no-auto-update' -PassThru) 'The silent install'
+          foreach ($file in 'rustcord.exe', 'rustcord-uninstall.exe') {
+            if (-not (Test-Path "$dir\$file")) { throw "The silent install didn't put $file in $dir" }
+          }
+          $entry = Get-ItemProperty $key
+          if ($entry.DisplayVersion -ne $version) { throw "Installed apps lists version '$($entry.DisplayVersion)', not $version" }
+          "Installed $version in $dir"
+          Wait-Exit (Start-Process "$dir\rustcord-uninstall.exe" -ArgumentList '/S' -PassThru) 'The silent uninstall'
+          # (It hands over to a copy of itself in %TEMP%, which finishes a moment later.)
+          for ($i = 0; $i -lt 60 -and ((Test-Path "$dir\rustcord.exe") -or (Test-Path $key)); $i++) { Start-Sleep -Milliseconds 500 }
+          if (Test-Path "$dir\rustcord.exe") { throw "The silent uninstall left $dir\rustcord.exe" }
+          if (Test-Path $key) { throw 'The silent uninstall left the Installed apps entry' }
+          'Removed again'
+      - name: Show what was built
+        shell: pwsh
+        run: Get-ChildItem dist | Select-Object Name, Length | Format-Table -AutoSize
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: RustCordSetup-windows-x86_64
+          path: |
+            dist/*.exe
+            dist/*.exe.sha256
+          if-no-files-found: error
+
+      - name: Test
+        run: cargo test --workspace
+
+  # Put the installer where a link to it means something. An Actions artifact is
+  # only reachable by someone signed into GitHub with access to this repository,
+  # and its file is served from Azure blob storage, so it is not a link you can
+  # hand to anyone. A release asset is: it downloads anonymously from
+  # github.com, and it stays until the next push replaces it.
+  publish:
+    needs: windows
+    # Never from a pull request: a PR's build must not publish anything.
+    if: github.event_name != 'pull_request'
+    runs-on: windows-2025
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: RustCordSetup-windows-x86_64
+          path: dist
+
+      - name: Publish it
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="larp-windows-latest"
+          title="Discord Rohie — Windows installer (latest build)"
+          notes=docs/larp-release-notes.md
+          if ! gh release view "$tag" >/dev/null 2>&1; then
+            gh release create "$tag" --prerelease --title "$title" --notes-file "$notes" --target "$GITHUB_SHA"
+          else
+            gh release edit "$tag" --title "$title" --notes-file "$notes"
+          fi
+          # Replace the previous build's files rather than stacking 24 MB every push.
+          for old in $(gh release view "$tag" --json assets --jq '.assets[].name'); do
+            gh release delete-asset "$tag" "$old" --yes
+          done
+          for f in dist/*; do
+            gh release upload "$tag" "$f"
+            echo "attached: $f ($(wc -c <"$f") bytes)"
+          done
+          echo "url: $(gh release view "$tag" --json htmlUrl --jq .htmlUrl)"
