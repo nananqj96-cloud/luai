@@ -451,8 +451,8 @@ fn stated_join<'a>(profile: Option<&'a discord::model::UserProfile>, member: Opt
 /// of the profile.
 fn member_since(user: &discord::model::User, stated: Option<&str>) -> String {
     match stated.and_then(|j| chrono::DateTime::parse_from_rfc3339(j).ok()) {
-        Some(d) => crate::dates::cached(d.timestamp(), crate::dates::Shown::Format(crate::dates::Format::ShortMonthDate)),
-        None => short_date(user.id.timestamp_ms()),
+        Some(d) => crate::dates::cached(d.timestamp(), crate::dates::Shown::Format(crate::dates::Format::ShortMonthDate)).to_string(),
+        None => short_date(user.id.timestamp_ms()).to_string(),
     }
 }
 
@@ -1972,7 +1972,7 @@ impl RustCord {
                     egui::Image::new(super::brand_icons::discord_logo(0xdbdee1)).paint_at(ui, Rect::from_center_size(logo.center(), vec2(16.0, 16.0)));
                     lr.on_hover_text("Discord");
                     let since = member_since(&user, stated_join(profile, member));
-                    ui.label(RichText::new(&since).size(14.0).color(t.text_normal));
+                    ui.label(RichText::new(since.as_str()).size(14.0).color(t.text_normal));
                     let joined = member.as_ref().and_then(|m| m.joined_at.as_deref()).and_then(|j| chrono::DateTime::parse_from_rfc3339(j).ok());
                     if let (Some(d), Some(gs)) = (joined, guild.and_then(|g| self.store.guilds.get(&g))) {
                         // Discord's divider: a 4 px dot in the subtle colour, 8 px either side.
