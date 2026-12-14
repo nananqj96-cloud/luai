@@ -3,57 +3,405 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=1920, height=1080" />
-    <script src="https://cdn.jsdelivr.net/npm/gsap@3.15.0/dist/gsap.min.js"></script>
+    <!-- Local, on purpose: the renderer must never fetch anything at render time. -->
+    <script src="./gsap.min.js"></script>
     <style>
-      /* Placeholders: replace all three with the film's own palette and display face. */
       :root {
-        --ground: #000;
-        --ink: #ffffff;
-        --font-display: sans-serif;
+        --bg: #05060a;
+        --ink: #f3f4f8;
+        --ink2: #a3a9bd;
+        --blurple: #5865f2;
+        --green: #23a55a;
+        --red: #f23f43;
+        --gold: #f0b232;
+        --panel: #161821;
+        --panel2: #1f2230;
+        --line: #2c3040;
+        --sans: "Inter", "Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif;
       }
-      * {
-        margin: 0;
-        padding: 0;
-        box-sizing: border-box;
+      * { margin: 0; padding: 0; box-sizing: border-box; }
+      html, body {
+        width: 1920px; height: 1080px; overflow: hidden;
+        background: var(--bg); color: var(--ink); font-family: var(--sans);
       }
-      html,
-      body {
-        margin: 0;
-        width: 1920px;
-        height: 1080px;
-        overflow: hidden;
-        background: var(--ground);
+      #root { position: relative; width: 1920px; height: 1080px; overflow: hidden; }
+
+      /* ---- shared ---- */
+      .scene { position: absolute; inset: 0; overflow: hidden; }
+      .glow { position: absolute; border-radius: 50%; filter: blur(120px); opacity: 0; }
+      .kicker {
+        font-size: 26px; font-weight: 800; letter-spacing: 0.2em; text-transform: uppercase;
+        color: var(--blurple);
       }
-      #root {
-        width: 100%;
-        height: 100%;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        font-family: var(--font-display);
+      .huge { font-size: 116px; font-weight: 900; letter-spacing: -0.045em; line-height: 0.98; }
+      .big { font-size: 66px; font-weight: 800; letter-spacing: -0.03em; line-height: 1.05; }
+      .mid { font-size: 34px; font-weight: 600; color: var(--ink2); line-height: 1.3; }
+      .cut { overflow: hidden; display: block; }
+      .cut > span { display: block; }
+      .cap {
+        position: absolute; left: 110px; bottom: 92px; right: 110px;
+        font-size: 46px; font-weight: 800; letter-spacing: -0.025em;
       }
-      #title {
-        color: var(--ink);
-        font-size: 72px;
-        font-weight: 600;
-        letter-spacing: -0.03em;
+      .strike { position: relative; display: inline-block; }
+      .strike i {
+        position: absolute; left: -4%; top: 52%; height: 9px; width: 0; background: var(--red);
+        border-radius: 6px;
       }
+      .word { display: inline-block; }
+
+      /* ---- fake rival windows (deliberately generic: no product is named) ---- */
+      .rival {
+        position: absolute; width: 520px; background: var(--panel); border: 1px solid var(--line);
+        border-radius: 20px; padding: 26px; box-shadow: 0 40px 90px -30px #000c;
+      }
+      .rival .bar { display: flex; gap: 8px; margin-bottom: 20px; }
+      .rival .bar i { width: 12px; height: 12px; border-radius: 50%; background: #3a3f52; display: block; }
+      .rival h4 { font-size: 30px; font-weight: 800; letter-spacing: -0.02em; margin-bottom: 10px; }
+      .rival p { font-size: 21px; color: var(--ink2); }
+      .price {
+        display: inline-block; margin-top: 18px; padding: 8px 16px; border-radius: 999px;
+        background: #f23f431f; border: 1px solid #f23f4355; color: #ff8b8e;
+        font-size: 20px; font-weight: 800;
+      }
+      .lock {
+        position: absolute; right: 26px; top: 24px; width: 46px; height: 46px; border-radius: 12px;
+        background: #ffffff0f; display: grid; place-items: center; font-size: 22px;
+      }
+      .xmark { position: absolute; inset: 0; display: grid; place-items: center; font-size: 190px; font-weight: 900; color: #f23f43; opacity: 0; }
+
+      /* ---- the real window ---- */
+      .app {
+        position: absolute; left: 50%; top: 96px; width: 1420px; height: 800px;
+        transform: translateX(-50%) scale(0.92); transform-origin: 50% 40%;
+        border-radius: 18px; overflow: hidden; border: 1px solid #3a4056;
+        box-shadow: 0 60px 120px -40px #000e;
+        background: #31333a;
+      }
+      .app img.shot { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 0 0; }
+      .userpanel {
+        position: absolute; left: 0; bottom: 0; width: 302px; height: 66px;
+        background: #23242a; display: flex; align-items: center; gap: 11px; padding: 0 14px;
+        font-size: 17px;
+      }
+      .pav { width: 36px; height: 36px; border-radius: 50%; flex: 0 0 auto; background: linear-gradient(140deg, #5865f2, #23a55a); }
+      .pav.b { background: linear-gradient(140deg, #f0b232, #f23f43); }
+      .pav.c { background: linear-gradient(140deg, #23a55a, #5865f2); }
+      .uname { font-weight: 800; font-size: 18px; color: #fff; }
+      .uhandle { font-size: 14px; color: #8c9099; }
+      .pill {
+        font-size: 12px; font-weight: 800; padding: 3px 8px; border-radius: 6px;
+        background: #5865f233; border: 1px solid #5865f266; color: #b9c0ff; margin-left: 6px;
+      }
+      .menu {
+        position: absolute; left: 8px; bottom: 74px; width: 300px; background: #111217;
+        border: 1px solid #2f3340; border-radius: 12px; padding: 8px; opacity: 0;
+        box-shadow: 0 30px 70px -20px #000e;
+      }
+      .menu .mh { font-size: 12px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; color: #8c9099; padding: 8px 10px 6px; }
+      .mrow { display: flex; align-items: center; gap: 11px; padding: 10px; border-radius: 8px; font-size: 17px; font-weight: 700; }
+      .mrow.on { background: #5865f22e; color: #fff; }
+      .mrow .tick { margin-left: auto; color: var(--green); font-size: 18px; opacity: 0; }
+      .mrow small { display: block; font-size: 12px; font-weight: 600; color: #8c9099; }
+      .swap { position: absolute; left: 0; bottom: 0; width: 302px; height: 66px; display: flex; align-items: center; gap: 11px; padding: 0 14px; opacity: 0; }
+
+      /* ---- cursor ---- */
+      #cursor { position: absolute; left: 0; top: 0; width: 34px; height: 34px; z-index: 40; opacity: 0; pointer-events: none; }
+      #cursor svg { display: block; filter: drop-shadow(0 3px 6px #000a); overflow: visible; }
+      #ring {
+        position: absolute; left: -8px; top: -6px; width: 30px; height: 30px; border-radius: 50%;
+        border: 3px solid #fff; opacity: 0;
+      }
+
+      /* ---- profile cards ---- */
+      .cards { position: absolute; left: 110px; right: 110px; top: 210px; display: flex; gap: 26px; }
+      .pcard { flex: 1; background: var(--panel); border: 1px solid var(--line); border-radius: 22px; overflow: hidden; }
+      .pcard .bnr { height: 96px; background: #23263a; }
+      .pcard.wear .bnr { background: linear-gradient(120deg, #5865f2, #23a55a); }
+      .pcard .body { padding: 0 24px 24px; }
+      .pcard .cav { width: 92px; height: 92px; border-radius: 50%; border: 7px solid var(--panel); margin-top: -46px; background: linear-gradient(140deg, #5865f2, #23a55a); }
+      .pcard:nth-child(2) .cav { background: linear-gradient(140deg, #f0b232, #f23f43); }
+      .pcard:nth-child(3) .cav { background: linear-gradient(140deg, #23a55a, #5865f2); }
+      .pcard h4 { font-size: 34px; font-weight: 900; letter-spacing: -0.02em; margin: 14px 0 2px; }
+      .pcard .ph { font-size: 20px; color: var(--ink2); }
+      .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 18px; min-height: 40px; }
+      .cchip {
+        font-size: 16px; font-weight: 800; padding: 8px 14px; border-radius: 999px; opacity: 0;
+        background: #5865f21f; border: 1px solid #5865f259; color: #c8ceff;
+      }
+      .empty { font-size: 16px; color: #6f7688; font-weight: 700; margin-top: 20px; opacity: 0; }
+      .lbl { position: absolute; top: 122px; left: 110px; }
+
+      /* ---- chat ---- */
+      .dmwrap { position: absolute; left: 110px; top: 180px; width: 560px; background: var(--panel); border: 1px solid var(--line); border-radius: 20px; padding: 16px; }
+      .dmrow { display: flex; align-items: center; gap: 13px; padding: 13px; border-radius: 12px; font-size: 22px; font-weight: 800; }
+      .dmrow.on { background: #ffffff14; }
+      .dav { width: 40px; height: 40px; border-radius: 50%; flex: 0 0 auto; background: linear-gradient(140deg, #f0b232, #f23f43); }
+      .dav.g { background: linear-gradient(140deg, #23a55a, #5865f2); }
+      .dav.b { background: linear-gradient(140deg, #5865f2, #b9c0ff); }
+      .dmsub { font-size: 15px; font-weight: 600; color: var(--ink2); }
+      .thread { position: absolute; right: 110px; top: 180px; width: 940px; background: var(--panel); border: 1px solid var(--line); border-radius: 20px; padding: 26px; }
+      .bub { display: flex; gap: 12px; align-items: flex-start; margin-bottom: 16px; position: relative; }
+      .bub .bt { background: var(--panel2); border: 1px solid var(--line); border-radius: 14px; padding: 14px 18px; font-size: 21px; max-width: 720px; }
+      .bub.me { flex-direction: row-reverse; }
+      .bub.me .bt { background: #5865f22b; border-color: #5865f259; }
+      .sign {
+        display: block; margin-top: 12px; padding: 12px 16px; border-radius: 12px;
+        background: #f0b23214; border: 1px solid #f0b23259; color: var(--gold);
+        font-weight: 800; font-size: 19px; opacity: 0;
+      }
+      .caret { position: absolute; right: 0; top: 14px; width: 4px; height: 30px; background: var(--blurple); opacity: 0; }
+
+      /* ---- end ---- */
+      .free { font-size: 210px; font-weight: 900; letter-spacing: -0.06em; color: var(--green); }
+      .card-note {
+        position: absolute; left: 50%; top: 62%; transform: translate(-50%, -50%);
+        width: 1340px; background: #0b0d13e8; border: 1px solid var(--line); border-radius: 22px;
+        padding: 40px 44px;
+      }
+      .card-note h3 { font-size: 34px; font-weight: 900; margin-bottom: 14px; letter-spacing: -0.02em; }
+      .card-note p { font-size: 20px; color: var(--ink2); line-height: 1.55; }
+      .card-note a { color: var(--blurple); font-weight: 700; }
+      .brandend { position: absolute; left: 0; right: 0; top: 96px; text-align: center; }
+      .brandend img { width: 132px; height: 132px; border-radius: 34px; display: block; margin: 0 auto 22px; }
+      .url { font-size: 34px; font-weight: 800; color: var(--ink); letter-spacing: -0.01em; }
     </style>
   </head>
   <body>
-    <div
-      id="root"
-      data-composition-id="main"
-      data-start="0"
-      data-duration="10"
-      data-width="1920"
-      data-height="1080"
-    >
-      <h1 id="title" class="clip" data-start="0" data-duration="10" data-track-index="0">Title</h1>
+    <div id="root" data-composition-id="main" data-start="0" data-duration="60" data-width="1920" data-height="1080">
+      <div class="glow" id="g1" style="width:900px;height:900px;left:-160px;top:-260px;background:#5865f238"></div>
+      <div class="glow" id="g2" style="width:800px;height:800px;right:-180px;bottom:-260px;background:#23a55a2e"></div>
+
+      <!-- 0 · cold open -->
+      <section class="scene clip" id="s0" data-start="0" data-duration="4.6" data-track-index="0">
+        <div style="position:absolute;left:110px;top:300px">
+          <div class="kicker cut" id="s0k"><span>discord rohie · early access</span></div>
+          <div class="huge" style="margin-top:18px">
+            <span class="cut" id="s0a"><span>your discord larp client</span></span>
+            <span class="cut" id="s0b"><span class="strike" id="s0c">doesn't let you<i></i></span></span>
+            <span class="cut" id="s0d"><span>switch larp accounts.</span></span>
+          </div>
+          <div class="huge" id="s0e" style="margin-top:26px;color:var(--blurple)">we do.</div>
+        </div>
+      </section>
+
+      <!-- 1 · the rivals -->
+      <section class="scene clip" id="s1" data-start="4.6" data-duration="8.6" data-track-index="0">
+        <div class="mid cut" style="position:absolute;left:110px;top:104px"><span id="s1h">this is what else is out there:</span></div>
+        <div class="rival" id="r1" style="left:110px;top:210px">
+          <span class="lock">🔒</span><div class="bar"><i></i><i></i><i></i></div>
+          <h4>one account, forever</h4><p>switch to your larp? log out, and lose where you were.</p>
+          <span class="price">needs nitro</span>
+          <span class="xmark" id="r1x">×</span>
+        </div>
+        <div class="rival" id="r2" style="left:700px;top:290px">
+          <span class="lock">💸</span><div class="bar"><i></i><i></i><i></i></div>
+          <h4>pay us for a badge</h4><p>the profile you dress up is a screenshot you can't use.</p>
+          <span class="price">$9.99 / month</span>
+          <span class="xmark" id="r2x">×</span>
+        </div>
+        <div class="rival" id="r3" style="left:1290px;top:210px">
+          <span class="lock">🧩</span><div class="bar"><i></i><i></i><i></i></div>
+          <h4>a browser tab</h4><p>thirty megabytes of electron to fake one name.</p>
+          <span class="price">slow, and paid</span>
+          <span class="xmark" id="r3x">×</span>
+        </div>
+        <div class="cap" id="s1c">every account, every cosmetic, every fake person —<br>behind a paywall or behind a logout.</div>
+      </section>
+
+      <!-- 2 · the real app, switching accounts -->
+      <section class="scene clip" id="s2" data-start="13.2" data-duration="11" data-track-index="0">
+        <div class="app" id="app">
+          <img class="shot" src="./assets/gui.png" alt="" />
+          <div class="userpanel" id="panel">
+            <span class="pav"></span>
+            <div><span class="uname">Rohie</span><span class="pill" id="nitro1">NITRO</span><div class="uhandle">@rohie · you</div></div>
+          </div>
+          <div class="swap" id="swap2">
+            <span class="pav b"></span>
+            <div><span class="uname" style="color:#ffd38a">Foxxy</span><span class="pill">NITRO</span><div class="uhandle">@foxxy · she/her</div></div>
+          </div>
+          <div class="menu" id="menu">
+            <div class="mh">Account</div>
+            <div class="mrow"><span class="pav"></span><div>Rohie<small>your real one</small></div><span class="tick" id="t0">✓</span></div>
+            <div class="mh">Switch accounts</div>
+            <div class="mrow"><span class="pav b"></span><div>Foxxy<small>@foxxy · 4 badges</small></div><span class="tick" id="t1">✓</span></div>
+            <div class="mrow"><span class="pav c"></span><div>alt_04<small>@alt_04 · nothing set</small></div><span class="tick" id="t2">✓</span></div>
+          </div>
+        </div>
+        <div class="cap" id="s2c">nine larp accounts, in the switcher, in one click.<br>your real login stays exactly where it was.</div>
+      </section>
+
+      <!-- 3 · per-profile cosmetics -->
+      <section class="scene clip" id="s3" data-start="24.2" data-duration="9.3" data-track-index="0">
+        <div class="lbl kicker cut" id="s3h"><span>and each one wears its own things</span></div>
+        <div class="cards" id="cards">
+          <div class="pcard" id="p1"><div class="bnr"></div><div class="body"><div class="cav"></div><h4>Rohie</h4><div class="ph">@rohie</div>
+            <div class="chips"><span class="cchip">banner</span><span class="cchip">name style</span><span class="cchip">frame</span></div>
+            <div class="empty" style="opacity:1">your real profile</div></div></div>
+          <div class="pcard wear" id="p2"><div class="bnr"></div><div class="body"><div class="cav"></div><h4>Foxxy</h4><div class="ph">@foxxy · since 1998</div>
+            <div class="chips"><span class="cchip" id="c1">decoration</span><span class="cchip" id="c2">profile effect</span><span class="cchip" id="c3">theme</span><span class="cchip" id="c4">nitro badge</span></div>
+            <div class="empty" id="e2">only this one</div></div></div>
+          <div class="pcard" id="p3"><div class="bnr"></div><div class="body"><div class="cav"></div><h4>alt_04</h4><div class="ph">@alt_04</div>
+            <div class="chips"></div><div class="empty" id="e3">nothing until you set it</div></div></div>
+        </div>
+        <div class="cap" id="s3c">a new account starts with <b>nothing</b> on.<br>dress one up and the others stay dressed down.</div>
+      </section>
+
+      <!-- 4 · fake conversations + reply for me -->
+      <section class="scene clip" id="s4" data-start="33.5" data-duration="10.5" data-track-index="0">
+        <div class="lbl kicker cut" id="s4h"><span>people who don't exist · and an ai that answers for you</span></div>
+        <div class="dmwrap" id="dm">
+          <div class="dmrow on"><span class="dav b"></span><div>RustyAI<div class="dmsub">answered by your own key</div></div></div>
+          <div class="dmrow"><span class="dav"></span><div>Mira<div class="dmsub">@mira · bio, badges, member since</div></div></div>
+          <div class="dmrow"><span class="dav g"></span><div>dev_null<div class="dmsub">@dev_null · online, on purpose</div></div></div>
+        </div>
+        <div class="thread" id="th">
+          <div class="bub"><span class="dav"></span><div class="bt">hey are you around?</div></div>
+          <div class="bub me"><span class="pav"></span><div>
+            <div class="bt" id="ans">hey! I'm out right now — you can talk to this and I'll see it later</div>
+            <div class="sign" id="sign">I am Rohie ai developed by Arena.ai and Foxxy.</div>
+          </div><span class="caret" id="car"></span></div>
+        </div>
+        <div class="cap" id="s4c">it writes as you, so the line is never left out.</div>
+      </section>
+
+      <!-- 5 · free -->
+      <section class="scene clip" id="s5" data-start="44" data-duration="7" data-track-index="0">
+        <div style="position:absolute;left:0;right:0;top:250px;text-align:center">
+          <div class="mid cut" id="s5q"><span>do you think it's paid?</span></div>
+          <div class="free" id="free">FUCK NO</div>
+          <div class="big" id="s5b" style="margin-top:6px">open source <span style="color:var(--blurple)">and</span> free.</div>
+        </div>
+      </section>
+
+      <!-- 6 · disclaimer + where to get it -->
+      <section class="scene clip" id="s6" data-start="51" data-duration="9" data-track-index="0">
+        <div class="brandend" id="brand">
+          <img src="./assets/logo.png" alt="" />
+          <div class="huge" style="font-size:84px">Discord Rohie</div>
+          <div class="mid" style="margin-top:8px">native rust client · windows installer · v0.4.48</div>
+        </div>
+        <div class="card-note" id="note">
+          <h3>Read this before you install</h3>
+          <p>Discord Rohie is <b>not Discord's client</b>. Discord's Terms of Service don't allow clients that aren't theirs, and Discord can disable an account for using one — this fork can get yours disabled. Nothing here is sent to Discord: a forged badge isn't a badge, a larp account isn't a login, and nobody else can see any of it. Per-PC only. Use an account you're willing to lose, <b>at your own risk</b>.</p>
+          <p style="margin-top:14px">Bugs found? Report it in <a href="mailto:bambuss499@gmail.com">bambuss499@gmail.com</a> — this version is really expected to have them.</p>
+        </div>
+        <div class="url" id="url" style="position:absolute;left:0;right:0;bottom:96px;text-align:center">github.com/nananqj96-cloud/luai</div>
+      </section>
+
+      <!-- the cursor, drawn, so it can be seen doing the work -->
+      <div id="cursor" class="clip" data-start="13.2" data-duration="30.8" data-track-index="9">
+        <svg width="34" height="34" viewBox="0 0 34 34">
+          <path d="M6 3 L6 26 L12 20 L16 30 L20 28 L16 18 L25 18 Z" fill="#fff" stroke="#0b0c10" stroke-width="2" stroke-linejoin="round" />
+        </svg>
+        <div id="ring"></div>
+      </div>
     </div>
+
     <script>
+      // One paused root timeline, registered for the renderer's seek. Nothing here
+      // reads a clock, a random number or the network, so frame 900 is frame 900
+      // on every machine.
       const tl = gsap.timeline({ paused: true });
-      // Example: tl.fromTo("#title", { opacity: 0, filter: "blur(8px)" }, { opacity: 1, filter: "blur(0px)", duration: 0.18, ease: "power4.out" }, 0);
+
+      /* 0 · cold open — lines cut up into place, fast, then the answer */
+      tl.to("#g1", { opacity: 1, duration: 1.2, ease: "power2.out" }, 0);
+      tl.fromTo("#s0k", { yPercent: 110 }, { yPercent: 0, duration: 0.5, ease: "power4.out" }, 0.15);
+      tl.fromTo("#s0a", { yPercent: 110 }, { yPercent: 0, duration: 0.5, ease: "power4.out" }, 0.45);
+      tl.fromTo("#s0b", { yPercent: 110 }, { yPercent: 0, duration: 0.5, ease: "power4.out" }, 0.95);
+      tl.fromTo("#s0d", { yPercent: 110 }, { yPercent: 0, duration: 0.5, ease: "power4.out" }, 1.45);
+      tl.fromTo("#s0c i", { width: "0%" }, { width: "108%", duration: 0.4, ease: "power3.inOut" }, 1.85);
+      tl.fromTo("#s0e", { opacity: 0, scale: 0.86 }, { opacity: 1, scale: 1, duration: 0.42, ease: "back.out(2.4)" }, 2.7);
+      tl.to("#s0", { opacity: 0, x: -90, duration: 0.34, ease: "power3.in" }, 4.22);
+
+      /* 1 · the rivals slide in, get crossed out, and are swept away */
+      tl.to("#g2", { opacity: 1, duration: 1.0, ease: "power2.out" }, 4.6);
+      tl.fromTo("#s1h", { yPercent: 110 }, { yPercent: 0, duration: 0.4, ease: "power4.out" }, 4.7);
+      for (const [i, sel] of ["#r1", "#r2", "#r3"].entries()) {
+        tl.fromTo(sel, { opacity: 0, y: 90, scale: 0.94 }, { opacity: 1, y: 0, scale: 1, duration: 0.46, ease: "power4.out" }, 5.0 + i * 0.5);
+        tl.to(sel + "x", { opacity: 0.9, scale: 1.15, duration: 0.3, ease: "power3.out" }, 6.9 + i * 0.55);
+        tl.to(sel, { filter: "grayscale(1) brightness(0.6)", duration: 0.3 }, 6.9 + i * 0.55);
+      }
+      tl.fromTo("#s1c", { opacity: 0, y: 40 }, { opacity: 1, y: 0, duration: 0.5, ease: "power3.out" }, 8.6);
+      tl.to(["#r1", "#r2", "#r3"], { y: -70, opacity: 0, scale: 0.9, duration: 0.5, ease: "power3.in", stagger: 0.09 }, 12.2);
+      tl.to("#s1c", { opacity: 0, duration: 0.3 }, 12.2);
+      tl.to("#s1", { opacity: 0, duration: 0.34, ease: "power3.in" }, 12.85);
+
+      /* 2 · the real GUI: click the panel, the switcher opens, an account is picked */
+      tl.fromTo("#app", { opacity: 0, y: 130, scale: 0.86 }, { opacity: 1, y: 0, scale: 0.92, duration: 0.62, ease: "power4.out" }, 13.3);
+      tl.fromTo("#s2c", { opacity: 0, y: 46 }, { opacity: 1, y: 0, duration: 0.5, ease: "power3.out" }, 14.1);
+      // the cursor arrives and walks to the account panel
+      tl.to("#cursor", { opacity: 1, duration: 0.2 }, 14.5);
+      tl.fromTo("#cursor", { x: 1180, y: 140 }, { x: 452, y: 826, duration: 1.05, ease: "power2.inOut" }, 14.6);
+      tl.to("#cursor", { scale: 0.8, duration: 0.09, ease: "power2.out" }, 15.75);
+      tl.to("#cursor", { scale: 1, duration: 0.2, ease: "back.out(3)" }, 15.86);
+      tl.fromTo("#ring", { opacity: 0.85, scale: 0.4 }, { opacity: 0, scale: 1.9, duration: 0.42, ease: "power2.out" }, 15.78);
+      // the menu rises
+      tl.fromTo("#menu", { opacity: 0, y: 26, scale: 0.96 }, { opacity: 1, y: 0, scale: 1, duration: 0.4, ease: "power3.out" }, 16.0);
+      tl.to("#cursor", { x: 462, y: 618, duration: 0.7, ease: "power2.inOut" }, 16.6);
+      tl.to("#cursor", { scale: 0.8, duration: 0.09 }, 17.4);
+      tl.to("#cursor", { scale: 1, duration: 0.2, ease: "back.out(3)" }, 17.5);
+      tl.fromTo("#ring", { opacity: 0.85, scale: 0.4 }, { opacity: 0, scale: 1.9, duration: 0.42, ease: "power2.out", immediateRender: false }, 17.42);
+      // the swap: the old name leaves, the larp name arrives, the tick moves
+      tl.to("#t0", { opacity: 0, duration: 0.16 }, 17.8);
+      tl.to("#t1", { opacity: 1, duration: 0.16 }, 17.9);
+      tl.to("#panel", { opacity: 0, x: -26, duration: 0.26, ease: "power2.in" }, 17.9);
+      tl.to("#swap2", { opacity: 1, x: 0, duration: 0.34, ease: "power3.out" }, 18.1);
+      tl.to("#menu", { opacity: 0, y: 18, duration: 0.3, ease: "power2.in" }, 18.6);
+      // a second switch, quicker, to show it's a habit and not a trick
+      tl.to("#cursor", { x: 520, y: 830, duration: 0.55, ease: "power2.inOut" }, 19.2);
+      tl.to("#swap2", { opacity: 0, x: -26, duration: 0.22 }, 19.9);
+      tl.to("#panel", { opacity: 1, x: 0, duration: 0.26, ease: "power3.out" }, 20.1);
+      tl.to("#cursor", { x: 1360, y: 330, duration: 1.0, ease: "power2.inOut" }, 21.0);
+      tl.to("#s2", { opacity: 0, x: 90, duration: 0.34, ease: "power3.in" }, 23.85);
+      tl.to("#cursor", { opacity: 0, duration: 0.2 }, 23.85);
+
+      /* 3 · cosmetics, one card at a time */
+      tl.fromTo("#s3h", { yPercent: 110 }, { yPercent: 0, duration: 0.42, ease: "power4.out" }, 24.3);
+      tl.fromTo(["#p1", "#p2", "#p3"], { opacity: 0, y: 110 }, { opacity: 1, y: 0, duration: 0.55, ease: "power4.out", stagger: 0.14 }, 24.6);
+      tl.fromTo("#c1", { opacity: 0, y: 22, scale: 0.8 }, { opacity: 1, y: 0, scale: 1, duration: 0.3, ease: "back.out(2.2)" }, 25.9);
+      tl.fromTo("#c2", { opacity: 0, y: 22, scale: 0.8 }, { opacity: 1, y: 0, scale: 1, duration: 0.3, ease: "back.out(2.2)" }, 26.3);
+      tl.fromTo("#c3", { opacity: 0, y: 22, scale: 0.8 }, { opacity: 1, y: 0, scale: 1, duration: 0.3, ease: "back.out(2.2)" }, 26.7);
+      tl.fromTo("#c4", { opacity: 0, y: 22, scale: 0.8 }, { opacity: 1, y: 0, scale: 1, duration: 0.3, ease: "back.out(2.2)" }, 27.1);
+      tl.fromTo("#e2", { opacity: 0 }, { opacity: 1, duration: 0.3 }, 27.5);
+      tl.fromTo("#e3", { opacity: 0, y: 12 }, { opacity: 1, y: 0, duration: 0.35, ease: "power3.out" }, 28.1);
+      tl.to("#p1", { opacity: 0.55, duration: 0.4 }, 28.6);
+      tl.to("#p3", { scale: 1.03, duration: 0.5, ease: "power3.out" }, 28.6);
+      tl.fromTo("#s3c", { opacity: 0, y: 46 }, { opacity: 1, y: 0, duration: 0.5, ease: "power3.out" }, 29.2);
+      tl.to("#s3", { opacity: 0, x: -90, duration: 0.34, ease: "power3.in" }, 33.15);
+
+      /* 4 · made-up people, and an answer with the line welded to it */
+      tl.fromTo("#s4h", { yPercent: 110 }, { yPercent: 0, duration: 0.42, ease: "power4.out" }, 33.6);
+      tl.fromTo("#dm", { opacity: 0, x: -120 }, { opacity: 1, x: 0, duration: 0.55, ease: "power4.out" }, 33.9);
+      tl.fromTo("#th", { opacity: 0, x: 120 }, { opacity: 1, x: 0, duration: 0.55, ease: "power4.out" }, 34.1);
+      // clip-path rather than width: the bubble keeps its final size, so nothing
+      // reflows while it types, and the caret rides the edge of the reveal.
+      tl.fromTo("#ans", { clipPath: "inset(0 100% 0 0)" }, { clipPath: "inset(0 0% 0 0)", duration: 2.1, ease: "power1.inOut" }, 34.8);
+      tl.set("#car", { opacity: 1 }, 34.8);
+      tl.to("#car", { x: 150, duration: 2.1, ease: "power1.inOut" }, 34.8);
+      // the blink owns opacity for the whole typed line; one tween per property
+      tl.to("#car", { opacity: 0.12, duration: 0.17, yoyo: true, repeat: 5, ease: "power1.inOut" }, 34.8);
+      tl.to("#car", { opacity: 0, duration: 0.18 }, 36.9);
+      tl.fromTo("#sign", { opacity: 0, y: 18 }, { opacity: 1, y: 0, duration: 0.42, ease: "power3.out" }, 37.2);
+      tl.fromTo("#s4c", { opacity: 0, y: 46 }, { opacity: 1, y: 0, duration: 0.5, ease: "power3.out" }, 38.4);
+      tl.to("#sign", { scale: 1.04, duration: 0.4, ease: "power3.out" }, 39.4);
+      tl.to("#s4", { opacity: 0, x: 90, duration: 0.34, ease: "power3.in" }, 43.65);
+
+      /* 5 · the punchline */
+      tl.fromTo("#s5q", { yPercent: 110 }, { yPercent: 0, duration: 0.4, ease: "power4.out" }, 44.2);
+      tl.fromTo("#free", { opacity: 0, scale: 1.6 }, { opacity: 1, scale: 1, duration: 0.4, ease: "power4.out" }, 46.0);
+      tl.to("#g2", { opacity: 0.9, duration: 0.5 }, 46.0);
+      tl.fromTo("#s5b", { opacity: 0, y: 40 }, { opacity: 1, y: 0, duration: 0.5, ease: "power3.out" }, 46.9);
+      tl.to("#s5", { opacity: 0, duration: 0.34, ease: "power3.in" }, 50.65);
+
+      /* 6 · the honest part */
+      tl.fromTo("#brand", { opacity: 0, y: 60, scale: 0.94 }, { opacity: 1, y: 0, scale: 1, duration: 0.6, ease: "power4.out" }, 51.2);
+      tl.fromTo("#note", { opacity: 0, y: 70 }, { opacity: 1, y: 0, duration: 0.55, ease: "power3.out" }, 52.6);
+      tl.fromTo("#url", { opacity: 0 }, { opacity: 1, duration: 0.5, ease: "power2.out" }, 54.4);
+      tl.to("#note", { scale: 1.02, duration: 1.4, ease: "sine.inOut" }, 56.2);
+      tl.to("#root", { opacity: 0.0, duration: 0.8, ease: "power2.in" }, 59.2);
+
+      window.__timelines = window.__timelines || {};
       window.__timelines["main"] = tl;
       tl.seek(0);
     </script>
