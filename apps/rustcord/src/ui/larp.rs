@@ -147,7 +147,7 @@ impl RustCord {
             // than unlocked. Here you can name the asset yourself, and RustCord
             // wears it from larp.json.
             super::settings::heading(ui, t, "Bring your own collectible");
-            super::settings::note(ui, t, "Discord's picker only lists what your account owns, and a free account owns nothing. Name the asset instead (the part of https://cdn.discordapp.com/avatar-decoration-presets/NAME.png before the .png) and RustCord wears it here.");
+            super::settings::note(ui, t, "Discord's picker only lists what your account owns, and a free account owns nothing. Name the asset instead (the part of https://cdn.discordapp.com/avatar-decoration-presets/NAME.png before the .png) and RustCord wears it here. A direct link or a file on this PC works too, for a picture of your own.");
             super::settings::note(ui, t, "These belong to the profile you are wearing — your own account, or the one under \"Switch Accounts\" — and to no other. A profile you make new has none of them until you set it. Any year from 1 to 9999 works for \"Member since\": the card prints the date you wrote instead of one read out of its id, which cannot go back before 2015.");
             ui.add_space(8.0);
             // Read back from the profile being worn, which is where these are written.
@@ -155,7 +155,7 @@ impl RustCord {
                 let w = self.larp.worn_look();
                 (w.decoration.clone().unwrap_or_default(), w.effect.clone().unwrap_or_default(), w.since.clone().unwrap_or_default())
             };
-            field(ui, t, "Avatar decoration", &mut deco, "e.g. 4127024427878260872", 300);
+            field(ui, t, "Avatar decoration", &mut deco, "a preset id, a link, or a file path", 300);
             field(ui, t, "Profile effect", &mut eff, "the effect's asset name", 300);
             // Yours, or the larp account being worn: this page edits whichever
             // profile you are wearing, and only that one.

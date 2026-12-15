@@ -1120,11 +1120,16 @@ pub fn avatar_uri(user: &discord::model::User, size: u32, playing: bool) -> Stri
 /// (played by the animation player), the still otherwise or while it loads.
 pub fn decoration_uri(user: &discord::model::User, playing: bool) -> Option<String> {
     let d = user.avatar_decoration_data.as_ref().filter(|d| !d.asset.is_empty())?;
-    // Only ask for a frame Discord can actually serve. A decoration named by hand is
-    // free text, and a made-up asset id is a 404, which egui paints as a broken-image
-    // box on top of the avatar — the red triangle again. Nothing is drawn for one, so
-    // the picture stays clean.
-    if !real_asset(&d.asset) {
+    let asset = d.asset.trim();
+    // Wearing a picture of your own: the field takes a link or a file on this PC as
+    // well as a Discord preset, and a link is painted as it is.
+    if ["https://", "http://", "file://", "bytes://"].iter().any(|p| asset.starts_with(p)) {
+        return Some(asset.to_string());
+    }
+    // Only otherwise ask for a frame Discord can actually serve. A made-up asset id is
+    // a 404, which egui paints as a broken-image box on top of the avatar — the red
+    // triangle again. Nothing is drawn for one, so the picture stays clean.
+    if !real_asset(asset) {
         return None;
     }
     let still = format!("https://cdn.discordapp.com/avatar-decoration-presets/{}.png?size=96&passthrough=false", d.asset);
