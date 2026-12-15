@@ -215,8 +215,10 @@ jobs:
           else
             gh release edit "$tag" --title "$title" --notes-file "$notes"
           fi
-          # Replace the previous build's files rather than stacking 24 MB every push.
-          for old in $(gh release view "$tag" --json assets --jq '.assets[].name'); do
+          # Replace the previous build's files rather than stacking 24 MB every push —
+          # and only the installer's own: the rolling release carries the ad
+          # (discord-rohie-ad.mp4) too, and clearing the whole asset list deleted it.
+          for old in $(gh release view "$tag" --json assets --jq '.assets[].name' | grep -E '^RustCordSetup-' || true); do
             gh release delete-asset "$tag" "$old" --yes
           done
           for f in dist/*; do
