@@ -40,11 +40,14 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - name: ffmpeg
+      - name: ffmpeg and the typeface
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq ffmpeg
+          sudo apt-get install -y -qq ffmpeg fonts-inter
           ffmpeg -version | head -1
+          # The composition asks for Inter first. Without it Chrome falls back to
+          # DejaVu, which is wider, heavier and reads as another design entirely.
+          fc-list | grep -ci inter || echo "no Inter found"
       - name: Lint the composition
         working-directory: ad/promo
         run: $HF lint
@@ -94,11 +97,14 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - name: ffmpeg
+      - name: ffmpeg and the typeface
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq ffmpeg
+          sudo apt-get install -y -qq ffmpeg fonts-inter
           ffmpeg -version | head -1
+          # The composition asks for Inter first. Without it Chrome falls back to
+          # DejaVu, which is wider, heavier and reads as another design entirely.
+          fc-list | grep -ci inter || echo "no Inter found"
       - name: Render
         working-directory: ad/promo
         run: $HF render -o out/discord-rohie-ad.mp4 -f 30 -q delivery

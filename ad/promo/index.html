@@ -45,9 +45,12 @@
         font-size: 46px; font-weight: 800; letter-spacing: -0.025em;
       }
       .strike { position: relative; display: inline-block; }
+      /* The bar is the width of the words and is revealed by a clip: a percentage
+         width would be measured against something other than the text, and the
+         strike ran out past the last letter into empty space. */
       .strike i {
-        position: absolute; left: -4%; top: 52%; height: 9px; width: 0; background: var(--red);
-        border-radius: 6px;
+        position: absolute; left: -1.5%; right: -1.5%; top: 52%; height: 9px; background: var(--red);
+        border-radius: 6px; clip-path: inset(0 100% 0 0);
       }
       .word { display: inline-block; }
 
@@ -95,7 +98,7 @@
         background: #5865f233; border: 1px solid #5865f266; color: #b9c0ff; margin-left: 6px;
       }
       .menu {
-        position: absolute; left: 8px; bottom: 74px; width: 300px; background: #111217;
+        position: absolute; left: 8px; bottom: 122px; width: 300px; background: #111217;
         border: 1px solid #2f3340; border-radius: 12px; padding: 8px; opacity: 0;
         box-shadow: 0 30px 70px -20px #000e;
       }
@@ -105,6 +108,10 @@
       .mrow .tick { margin-left: auto; color: var(--green); font-size: 18px; opacity: 0; }
       .mrow small { display: block; font-size: 12px; font-weight: 600; color: #8c9099; }
       .swap { position: absolute; left: 0; bottom: 0; width: 302px; height: 66px; display: flex; align-items: center; gap: 11px; padding: 0 14px; opacity: 0; }
+      /* The screenshot's own user panel is opaque, so the row that replaces it needs
+         something equally opaque to stand on: without this the incoming account
+         printed over the name already in the picture and both were legible at once. */
+      .plate { position: absolute; left: 0; bottom: 0; width: 302px; height: 112px; background: #23242a; }
 
       /* ---- cursor ---- */
       #cursor { position: absolute; left: 0; top: 0; width: 34px; height: 34px; z-index: 40; opacity: 0; pointer-events: none; }
@@ -115,22 +122,22 @@
       }
 
       /* ---- profile cards ---- */
-      .cards { position: absolute; left: 110px; right: 110px; top: 210px; display: flex; gap: 26px; }
-      .pcard { flex: 1; background: var(--panel); border: 1px solid var(--line); border-radius: 22px; overflow: hidden; }
-      .pcard .bnr { height: 96px; background: #23263a; }
+      .cards { position: absolute; left: 110px; right: 110px; top: 200px; bottom: 210px; display: flex; gap: 26px; }
+      .pcard { flex: 1; background: var(--panel); border: 1px solid var(--line); border-radius: 22px; overflow: hidden; display: flex; flex-direction: column; }
+      .pcard .bnr { height: 150px; background: #23263a; flex: 0 0 auto; }
       .pcard.wear .bnr { background: linear-gradient(120deg, #5865f2, #23a55a); }
-      .pcard .body { padding: 0 24px 24px; }
-      .pcard .cav { width: 92px; height: 92px; border-radius: 50%; border: 7px solid var(--panel); margin-top: -46px; background: linear-gradient(140deg, #5865f2, #23a55a); }
+      .pcard .body { padding: 0 26px 26px; flex: 1 1 auto; }
+      .pcard .cav { width: 108px; height: 108px; border-radius: 50%; border: 8px solid var(--panel); margin-top: -54px; background: linear-gradient(140deg, #5865f2, #23a55a); }
       .pcard:nth-child(2) .cav { background: linear-gradient(140deg, #f0b232, #f23f43); }
       .pcard:nth-child(3) .cav { background: linear-gradient(140deg, #23a55a, #5865f2); }
-      .pcard h4 { font-size: 34px; font-weight: 900; letter-spacing: -0.02em; margin: 14px 0 2px; }
-      .pcard .ph { font-size: 20px; color: var(--ink2); }
-      .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 18px; min-height: 40px; }
+      .pcard h4 { font-size: 40px; font-weight: 900; letter-spacing: -0.02em; margin: 14px 0 2px; }
+      .pcard .ph { font-size: 23px; color: var(--ink2); }
+      .chips { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 26px; min-height: 46px; }
       .cchip {
-        font-size: 16px; font-weight: 800; padding: 8px 14px; border-radius: 999px; opacity: 0;
+        font-size: 19px; font-weight: 800; padding: 10px 16px; border-radius: 999px; opacity: 0;
         background: #5865f21f; border: 1px solid #5865f259; color: #c8ceff;
       }
-      .empty { font-size: 16px; color: #6f7688; font-weight: 700; margin-top: 20px; opacity: 0; }
+      .empty { font-size: 20px; color: #6f7688; font-weight: 700; margin-top: 28px; opacity: 0; }
       .lbl { position: absolute; top: 122px; left: 110px; }
 
       /* ---- chat ---- */
@@ -215,6 +222,7 @@
       <section class="scene clip" id="s2" data-start="13.2" data-duration="11" data-track-index="0">
         <div class="app" id="app">
           <img class="shot" src="./assets/gui.png" alt="" />
+          <div class="plate" id="plate"></div>
           <div class="userpanel" id="panel">
             <span class="pav"></span>
             <div><span class="uname">Rohie</span><span class="pill" id="nitro1">NITRO</span><div class="uhandle">@rohie · you</div></div>
@@ -313,7 +321,7 @@
       tl.fromTo("#s0a", { yPercent: 110 }, { yPercent: 0, duration: 0.5, ease: "power4.out" }, 0.45);
       tl.fromTo("#s0b", { yPercent: 110 }, { yPercent: 0, duration: 0.5, ease: "power4.out" }, 0.95);
       tl.fromTo("#s0d", { yPercent: 110 }, { yPercent: 0, duration: 0.5, ease: "power4.out" }, 1.45);
-      tl.fromTo("#s0c i", { width: "0%" }, { width: "108%", duration: 0.4, ease: "power3.inOut" }, 1.85);
+      tl.fromTo("#s0c i", { clipPath: "inset(0 100% 0 0)" }, { clipPath: "inset(0 -2% 0 0)", duration: 0.4, ease: "power3.inOut" }, 1.85);
       tl.fromTo("#s0e", { opacity: 0, scale: 0.86 }, { opacity: 1, scale: 1, duration: 0.42, ease: "back.out(2.4)" }, 2.7);
       tl.to("#s0", { opacity: 0, x: -90, duration: 0.34, ease: "power3.in" }, 4.22);
 
