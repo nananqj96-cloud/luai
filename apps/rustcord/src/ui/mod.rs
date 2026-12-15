@@ -1132,8 +1132,8 @@ pub fn decoration_uri(user: &discord::model::User, playing: bool) -> Option<Stri
     if !real_asset(asset) {
         return None;
     }
-    let still = format!("https://cdn.discordapp.com/avatar-decoration-presets/{}.png?size=96&passthrough=false", d.asset);
-    if playing && animating() && d.asset.starts_with("a_") {
+    let still = format!("https://cdn.discordapp.com/avatar-decoration-presets/{asset}.png?size=96&passthrough=false");
+    if playing && animating() && asset.starts_with("a_") {
         let moving = format!("https://cdn.discordapp.com/avatar-decoration-presets/{}.png?size=96&passthrough=true", d.asset);
         if let Some(frame) = crate::video::frame_uri(&moving, true) {
             return Some(frame);
