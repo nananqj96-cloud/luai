@@ -407,8 +407,8 @@ impl RustCord {
                 // Both columns take at most a third of the card each, and the conversation
                 // keeps the rest: a narrow window can never leave a band with nothing
                 // valid to draw in.
-                let dock_w = if self.fake.dock { (216.0).min(w * 0.33) } else { 0.0 };
-                let set_w = if self.fake.ui_models { (288.0).min(w * 0.33) } else { 0.0 };
+                let dock_w: f32 = if self.fake.dock { 216.0_f32.min(w * 0.33) } else { 0.0 };
+                let set_w: f32 = if self.fake.ui_models { 288.0_f32.min(w * 0.33) } else { 0.0 };
                 ui.horizontal_top(|ui| {
                     if dock_w > 0.0 {
                         let (_, r) = band(ui, vec2(dock_w, row_h), "dock", |ui| {
