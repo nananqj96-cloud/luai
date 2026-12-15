@@ -333,66 +333,22 @@ impl RustCord {
         let shown_before = ctx.data(|d| d.get_temp::<u64>(egui::Id::new("ra_seen"))).is_some();
         let mut close = false;
 
-        egui::Area::new(egui::Id::new("rustyai_card"))
-            .order(egui::Order::Foreground)
-            .fixed_pos(card_at.min)
-            .constrain(true)
-            .show(&ctx, |ui| {
-                // An area sizes itself to what is put in it, so it has to be told
-                // the card's size before anything is laid out inside it.
-                ui.set_width(w);
-                ui.set_height(h);
-                let card = Rect::from_min_size(ui.cursor().min, vec2(w, h));
-                for i in 1..6u8 {
-                    ui.painter().rect_filled(card.translate(vec2(0.0, i as f32 * 1.8)), Rounding::same(18.0), Color32::from_black_alpha((44 - i * 7).max(4)));
-                }
-                Frame::none()
-                    .fill(t.bg_primary)
-                    .rounding(18.0)
-                    .stroke(Stroke::new(1.0_f32, t.border_subtle))
-                    .show(ui, |ui| {
-                        ui.set_width(w);
-                        ui.set_height(h);
-                        let top = ui.cursor().min;
-                        // The card's three bands, then the middle row's columns. Each
-                        // gets a child ui at an exact rect — and its own id, because
-                        // two children of one ui without an id salt share an id, and
-                        // that is what put the bubbles and the settings column over
-                        // the DM list instead of inside the card.
-                        if band(ui, vec2(w, head_h), "head", |ui| self.ai_head(ui, &t)).0 {
-                            close = true;
-                        }
-                        let row_y = top.y + head_h;
-                        ui.painter().line_segment([pos2(top.x, row_y), pos2(top.x + w, row_y)], Stroke::new(1.0_f32, t.border_subtle));
-                        let row_h = (h - head_h - foot_h).max(120.0);
-                        let dock_w = if self.fake.dock { 216.0 } else { 0.0 };
-                        let set_w = if self.fake.ui_models { 288.0 } else { 0.0 };
-                        ui.horizontal_top(|ui| {
-                            if dock_w > 0.0 {
-                                let (_, r) = band(ui, vec2(dock_w, row_h), "dock", |ui| {
-                                    Frame::none().fill(t.bg_secondary).inner_margin(Margin::same(12.0)).show(ui, |ui| self.ai_dock(ui, &t));
-                                });
-                                ui.painter().line_segment([r.right_top(), r.right_bottom()], Stroke::new(1.0_f32, t.border_subtle));
-                            }
-                            band(ui, vec2(w - dock_w - set_w, row_h), "bubbles", |ui| {
-                                Frame::none().inner_margin(Margin { top: 14.0, bottom: 6.0, left: 18.0, right: 18.0 }).show(ui, |ui| self.ai_bubbles(ui, &t));
-                            });
-                            if set_w > 0.0 {
-                                let (_, r) = band(ui, vec2(set_w, row_h), "settings", |ui| {
-                                    Frame::none().fill(t.bg_secondary).inner_margin(Margin::same(14.0)).show(ui, |ui| self.ai_settings(ui, &t));
-                                });
-                                ui.painter().line_segment([r.left_top(), r.left_bottom()], Stroke::new(1.0_f32, t.border_subtle));
-                            }
-                        });
-                        band(ui, vec2(w, foot_h), "compose", |ui| self.ai_compose(ui, &t));
-                        let _ = top;
-                    });
-                // A reply lands on the event pump rather than on a click: ask for
-                // the next frame while one is outstanding.
-                if self.fake.busy {
-                    ctx.request_repaint();
-                }
-            });
+        // The card is drawn behind a panic guard. Its layout is hand-computed (the
+        // bands are placed at exact rects rather than laid out by egui), and a failure
+        // inside it used to take the whole window down: a panic in the frame callback
+        // ends the process. Here it ends the card instead — the panic hook already
+        // wrote the backtrace to rustcord.log — and the app stays open.
+        let drew = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            egui::Area::new(egui::Id::new("rustyai_card"))
+                .order(egui::Order::Foreground)
+                .fixed_pos(card_at.min)
+                .constrain(true)
+                .show(&ctx, |ui| self.ai_card(ui, &t, w, h, head_h, foot_h, &mut close));
+        }));
+        if drew.is_err() {
+            log::error!("rustyai: the card failed to draw, so it was closed rather than ending the app");
+            close = true;
+        }
 
         // Close: the ✕, the Escape key, or a click anywhere outside the card. All of
         // them read the pointer directly, so the card can be got rid of whatever
@@ -409,6 +365,77 @@ impl RustCord {
             ctx.data_mut(|d| d.insert_temp(egui::Id::new("ra_seen"), ctx.cumulative_pass_nr() as u64));
         }
     }
+
+    /// What is inside the RustyAI card: three bands, and the middle row's columns.
+    ///
+    /// Split out of `rustyai_ui` so the whole of it can be run under a panic guard
+    /// (see there). Sizes coming in are clamped and every band's is checked, because a
+    /// band handed a negative or not-a-number width lays out into an invalid rect,
+    /// which is what a narrow window used to turn into a dead process.
+    #[allow(clippy::too_many_arguments)]
+    fn ai_card(&mut self, ui: &mut Ui, t: &Theme, w: f32, h: f32, head_h: f32, foot_h: f32, close: &mut bool) {
+        let ctx = ui.ctx().clone();
+        let w = whole(w, 320.0);
+        let h = whole(h, 240.0);
+        // An area sizes itself to what is put in it, so it has to be told
+        // the card's size before anything is laid out inside it.
+        ui.set_width(w);
+        ui.set_height(h);
+        let card = Rect::from_min_size(ui.cursor().min, vec2(w, h));
+        for i in 1..6u8 {
+            ui.painter().rect_filled(card.translate(vec2(0.0, i as f32 * 1.8)), Rounding::same(18.0), Color32::from_black_alpha((44 - i * 7).max(4)));
+        }
+        Frame::none()
+            .fill(t.bg_primary)
+            .rounding(18.0)
+            .stroke(Stroke::new(1.0_f32, t.border_subtle))
+            .show(ui, |ui| {
+                ui.set_width(w);
+                ui.set_height(h);
+                let top = ui.cursor().min;
+                // The card's three bands, then the middle row's columns. Each
+                // gets a child ui at an exact rect — and its own id, because
+                // two children of one ui without an id salt share an id, and
+                // that is what put the bubbles and the settings column over
+                // the DM list instead of inside the card.
+                if band(ui, vec2(w, head_h), "head", |ui| self.ai_head(ui, &t)).0 {
+                    *close = true;
+                }
+                let row_y = top.y + head_h;
+                ui.painter().line_segment([pos2(top.x, row_y), pos2(top.x + w, row_y)], Stroke::new(1.0_f32, t.border_subtle));
+                let row_h = (h - head_h - foot_h).max(120.0);
+                // Both columns take at most a third of the card each, and the conversation
+                // keeps the rest: a narrow window can never leave a band with nothing
+                // valid to draw in.
+                let dock_w = if self.fake.dock { (216.0).min(w * 0.33) } else { 0.0 };
+                let set_w = if self.fake.ui_models { (288.0).min(w * 0.33) } else { 0.0 };
+                ui.horizontal_top(|ui| {
+                    if dock_w > 0.0 {
+                        let (_, r) = band(ui, vec2(dock_w, row_h), "dock", |ui| {
+                            Frame::none().fill(t.bg_secondary).inner_margin(Margin::same(12.0)).show(ui, |ui| self.ai_dock(ui, &t));
+                        });
+                        ui.painter().line_segment([r.right_top(), r.right_bottom()], Stroke::new(1.0_f32, t.border_subtle));
+                    }
+                    band(ui, vec2((w - dock_w - set_w).max(w * 0.34), row_h), "bubbles", |ui| {
+                        Frame::none().inner_margin(Margin { top: 14.0, bottom: 6.0, left: 18.0, right: 18.0 }).show(ui, |ui| self.ai_bubbles(ui, &t));
+                    });
+                    if set_w > 0.0 {
+                        let (_, r) = band(ui, vec2(set_w, row_h), "settings", |ui| {
+                            Frame::none().fill(t.bg_secondary).inner_margin(Margin::same(14.0)).show(ui, |ui| self.ai_settings(ui, &t));
+                        });
+                        ui.painter().line_segment([r.left_top(), r.left_bottom()], Stroke::new(1.0_f32, t.border_subtle));
+                    }
+                });
+                band(ui, vec2(w, foot_h), "compose", |ui| self.ai_compose(ui, &t));
+                let _ = top;
+            });
+        // A reply lands on the event pump rather than on a click: ask for
+        // the next frame while one is outstanding.
+        if self.fake.busy {
+            ctx.request_repaint();
+        }
+    }
+
 
     /// The header: the name, what it is, the buttons. True when it should close.
     fn ai_head(&mut self, ui: &mut Ui, t: &Theme) -> bool {
@@ -1288,7 +1315,13 @@ fn field(ui: &mut Ui, t: &Theme, label: &str, text: &mut String, hint: &str, lim
 /// parent's cursor (panels cannot be nested inside a floating area), clips it to
 /// that box so nothing can spill over the app behind, and moves the cursor on.
 /// The `salt` is what keeps two children of the same ui from sharing an id.
+/// A size that can be laid out: finite, and at least `min`.
+fn whole(v: f32, min: f32) -> f32 {
+    if v.is_finite() && v >= min { v } else { min }
+}
+
 fn band<R>(ui: &mut Ui, size: Vec2, salt: &str, add: impl FnOnce(&mut Ui) -> R) -> (R, Rect) {
+    let size = vec2(whole(size.x, 1.0), whole(size.y, 1.0));
     let rect = Rect::from_min_size(ui.cursor().min, size);
     let mut child = ui.new_child(egui::UiBuilder::new().id_salt(salt).max_rect(rect).layout(Layout::top_down(Align::Min)));
     child.set_clip_rect(rect.intersect(ui.clip_rect()));

@@ -3873,6 +3873,19 @@ impl RustCord {
         );
         divider(ui, t);
         subheading(ui, t, "Updates");
+        if !crate::updater::SELF_UPDATE {
+            // Said plainly, because the alternative is a fork that quietly turns
+            // itself back into the client it was made from.
+            note(
+                ui,
+                t,
+                "This build never updates itself, and it never asks GitHub for a new version. It is a fork: an upstream RustCord update would replace it and take the larp accounts, badges, Nitro, fake conversations and the rest with it. Builds come from Discord Rohie's own releases.",
+            );
+            if secondary_button(ui, t, "Open Discord Rohie releases").clicked() {
+                ui.ctx().open_url(egui::OpenUrl::new_tab(crate::updater::ROHIE_RELEASES_PAGE));
+            }
+            return;
+        }
         let installed = self.updater.as_ref().is_some_and(|u| u.installs());
         if !installed {
             let why = if cfg!(windows) {

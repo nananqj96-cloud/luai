@@ -38,6 +38,17 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+/// Whether this build may update itself. OFF for Discord Rohie, on purpose:
+/// everything the updater can find is an upstream RustCord release, and installing
+/// one puts RustCord's own binary where this fork's is — which takes out the larp
+/// accounts, BadgeForge, LocalNitro, FakeConvos, Rencord's pages and every other
+/// thing this build adds, silently, an hour or two after it starts. There is nothing
+/// for it to update TO either: this fork publishes one rolling prerelease
+/// ([`ROHIE_RELEASES_PAGE`]), not the versioned releases the checker expects.
+/// Nothing else reads this; `start` returns early on it and Settings → About says so.
+pub const SELF_UPDATE: bool = false;
+/// Where this fork's own builds are, for the one link Settings → About leaves.
+pub const ROHIE_RELEASES_PAGE: &str = "https://github.com/nananqj96-cloud/luai/releases";
 /// The latest published (not draft, not pre-release) release.
 const LATEST: &str = "https://api.github.com/repos/VRonGitHub/RustCord/releases/latest";
 /// The public page that redirects to the latest release's tag: read when the
@@ -104,6 +115,12 @@ impl Updater {
     /// Start checking in the background (see the module's notes). None for
     /// a development build that wasn't installed.
     pub fn start(ctx: &eframe::egui::Context) -> Option<Self> {
+        // Discord Rohie: never. No thread, no request to GitHub, nothing downloaded
+        // and nothing installed over this build (see [`SELF_UPDATE`]).
+        if !SELF_UPDATE {
+            log::info!("updater: turned off in this build (a fork must not install upstream RustCord over itself)");
+            return None;
+        }
         // Dev aid (`RUSTCORD_DEV_UPDATE_FROM=<version>`): a development build
         // acts as the installed copy at that version, checking right away,
         // so an update can be tried from start to end. On Windows it goes to
