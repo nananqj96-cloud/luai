@@ -1984,6 +1984,15 @@ impl Store {
 
     /// The display name style `user` set for `guild`, when they set one.
     pub fn member_style(&self, guild: Option<Id>, user: Id) -> Option<&DisplayNameStyle> {
+        // Your own style comes from the account being worn: LocalNitro dresses the
+        // session user, and a member row is filled in by Discord (which has nothing
+        // to say about a style that lives in RustCord's settings), so the row is not
+        // a reliable place to look for it.
+        if let Some(me) = self.me.as_ref().filter(|me| me.id == user) {
+            if me.display_name_styles.is_some() {
+                return me.display_name_styles.as_ref();
+            }
+        }
         self.members.get(&(guild?, user))?.styles.as_ref()
     }
 
@@ -2296,6 +2305,14 @@ impl Store {
             u.avatar_decoration_data.clone_from(&me.avatar_decoration_data);
             u.display_name_styles.clone_from(&me.display_name_styles);
             u.collectibles.clone_from(&me.collectibles);
+        }
+        // A server reads your name style off the member row, not off the user, so
+        // every server you are in needs it too: this is why the style showed in DMs
+        // and stayed plain in servers.
+        for ((_, uid), row) in self.members.iter_mut() {
+            if *uid == me.id {
+                row.styles.clone_from(&me.display_name_styles);
+            }
         }
         for cm in self.messages.values_mut() {
             for m in cm.list.iter_mut() {
