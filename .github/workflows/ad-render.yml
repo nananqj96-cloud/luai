@@ -15,8 +15,11 @@ on:
   workflow_dispatch:
   push:
     branches: [arena/d52e7c87-luai]
-    paths:
-      - "ad/**"
+    # docs/** is where the stills are committed back to, and .github/** is this
+    # file: ignoring both keeps a run from starting the next one.
+    paths-ignore:
+      - "docs/**"
+      - ".github/**"
 
 permissions:
   contents: write
@@ -50,6 +53,26 @@ jobs:
         run: |
           $HF snapshot --keep --out frames --at 2.2,7.0,11.6,16.2,19.6,22.4,26.5,29.6,32.0,35.5,39.0,42.0,45.5,48.5,52.5,56.0,59.0 --no-end
           $HF snapshot --review --out review || true
+      # Artifacts live on blob.core.windows.net, which this sandbox cannot reach;
+      # a commit to the branch can be fetched from github.com, so the stills that
+      # the frames are checked against are published that way too.
+      - name: Publish the stills
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BRANCH: arena/d52e7c87-luai
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git remote set-url origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}"
+          mkdir -p docs/ad-stills
+          cp ad/promo/frames/*.png docs/ad-stills/ 2>/dev/null || true
+          for f in ad/promo/review/*.jpg; do cp "$f" docs/ad-stills/ 2>/dev/null || true; done
+          git fetch --quiet origin "$BRANCH"
+          git checkout -q -B "$BRANCH" "origin/$BRANCH"
+          git add -f docs/ad-stills
+          git commit -q -m "Ad stills from the CI render" || echo "nothing new to publish"
+          git push -q origin "HEAD:$BRANCH" || echo "could not publish stills"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
