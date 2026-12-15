@@ -3,7 +3,9 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=1920, height=1080" />
-    <!-- Local, on purpose: the renderer must never fetch anything at render time. -->
+    <!-- Local, on purpose: the renderer must never fetch anything at render time.
+        CI renders this file: .github/workflows/ad-render.yml → stills at every cut
+        first, then the MP4, which lands on the release as discord-rohie-ad.mp4. -->
     <script src="./gsap.min.js"></script>
     <style>
       :root {
