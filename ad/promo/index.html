@@ -40,6 +40,10 @@
       .mid { font-size: 34px; font-weight: 600; color: var(--ink2); line-height: 1.3; }
       .cut { overflow: hidden; display: block; }
       .cut > span { display: block; }
+      /* `.cut > span` makes a line a block, and a block is the full width of the
+         headline — so the strike under it ran on past the last letter through empty
+         space. The struck words stay shrink-to-fit. */
+      .cut > span.strike { display: inline-block; }
       .cap {
         position: absolute; left: 110px; bottom: 92px; right: 110px;
         font-size: 46px; font-weight: 800; letter-spacing: -0.025em;
