@@ -1,0 +1,95 @@
+# The 60-second ad, rendered.
+#
+# HyperFrames is HTML → video: it drives headless Chrome, seeks the composition's
+# GSAP timeline to every frame's time, screenshots it and hands the frames to
+# FFmpeg. This sandbox has neither browser nor ffmpeg and cannot download them,
+# so the film is rendered here instead, on a runner that has both, and the result
+# is attached to the rolling release next to the installer.
+#
+# `frames` runs first on purpose: it captures stills at the cuts, and a still is
+# enough to tell whether a scene is wrong, ten minutes before the whole film is
+# encoded. If it fails, the render never starts.
+name: Ad render (HyperFrames)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [arena/d52e7c87-luai]
+    paths:
+      - "ad/**"
+
+permissions:
+  contents: write
+
+env:
+  # The pinned CLI, so a new release of the tool cannot silently change the film.
+  HF: npx --yes hyperframes@0.10.42
+
+jobs:
+  frames:
+    name: Check the frames
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: ffmpeg
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg
+          ffmpeg -version | head -1
+      - name: Lint the composition
+        working-directory: ad/promo
+        run: $HF lint
+      - name: Stills at the cuts
+        working-directory: ad/promo
+        run: |
+          $HF snapshot --keep --out frames --at 2.2,7.0,11.6,16.2,19.6,22.4,26.5,29.6,32.0,35.5,39.0,42.0,45.5,48.5,52.5,56.0,59.0 --no-end
+          $HF snapshot --review --out review || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ad-frames
+          path: |
+            ad/promo/frames/**
+            ad/promo/review/**
+          if-no-files-found: warn
+
+  film:
+    name: Render the film
+    needs: frames
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: ffmpeg
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg
+          ffmpeg -version | head -1
+      - name: Render
+        working-directory: ad/promo
+        run: $HF render -o out/discord-rohie-ad.mp4 -f 30 -q delivery
+      - name: What came out
+        run: |
+          ls -la ad/promo/out
+          ffprobe -v error -show_entries format=duration,size,bit_rate -show_entries stream=codec_name,width,height,avg_frame_rate ad/promo/out/discord-rohie-ad.mp4
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ad-mp4
+          path: ad/promo/out/*.mp4
+      - name: Attach it to the rolling release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release upload larp-windows-latest ad/promo/out/discord-rohie-ad.mp4 --clobber
+          echo "https://github.com/$GITHUB_REPOSITORY/releases/download/larp-windows-latest/discord-rohie-ad.mp4"

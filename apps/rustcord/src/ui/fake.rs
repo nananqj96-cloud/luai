@@ -1332,6 +1332,10 @@ fn badge_switches(ui: &mut Ui, t: &Theme, catalog: &[super::badges::BadgeInfo], 
     let rows = shown.len().div_ceil(cols);
     let rect = Rect::from_min_size(ui.cursor().min, vec2(w, rows as f32 * (tile + gap)));
     let resp = ui.interact(rect, ui.id().with(("badge-sw", shown.len())), Sense::hover());
+    // The grid is painted rather than laid out, so it has to hand its space back
+    // before anything else is added: without this the filter box below was placed
+    // on top of the first rows of tiles, and those tiles could not be clicked.
+    ui.advance_cursor_after_rect(rect);
     let mut x = rect.left();
     let mut y = rect.top();
     for (name, icon, desc) in shown {
@@ -1339,7 +1343,7 @@ fn badge_switches(ui: &mut Ui, t: &Theme, catalog: &[super::badges::BadgeInfo], 
         let on = worn.iter().any(|b| b == &icon || b == &slug || b == &name);
         let r = Rect::from_min_size(Pos2::new(x, y), vec2(tile, tile));
         let tip = if desc.trim().is_empty() { name.clone() } else { format!("{name} — {desc}") };
-        let hit = ui.interact(r, ui.id().with(("badge-tile", slug.clone())), Sense::click()).on_hover_text(tip).on_hover_cursor(egui::CursorIcon::PointingHand);
+        let hit = ui.interact(r, ui.id().with(("badge-tile", name.clone(), slug.clone())), Sense::click()).on_hover_text(tip).on_hover_cursor(egui::CursorIcon::PointingHand);
         let bg = if on { mix(t.accent, t.bg_secondary, 0.72) } else if hit.hovered() { t.bg_hover } else { Color32::from_black_alpha(40) };
         ui.painter().rect_filled(r, 9.0, bg);
         if on {

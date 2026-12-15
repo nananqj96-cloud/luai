@@ -1120,6 +1120,13 @@ pub fn avatar_uri(user: &discord::model::User, size: u32, playing: bool) -> Stri
 /// (played by the animation player), the still otherwise or while it loads.
 pub fn decoration_uri(user: &discord::model::User, playing: bool) -> Option<String> {
     let d = user.avatar_decoration_data.as_ref().filter(|d| !d.asset.is_empty())?;
+    // Only ask for a frame Discord can actually serve. A decoration named by hand is
+    // free text, and a made-up asset id is a 404, which egui paints as a broken-image
+    // box on top of the avatar — the red triangle again. Nothing is drawn for one, so
+    // the picture stays clean.
+    if !real_asset(&d.asset) {
+        return None;
+    }
     let still = format!("https://cdn.discordapp.com/avatar-decoration-presets/{}.png?size=96&passthrough=false", d.asset);
     if playing && animating() && d.asset.starts_with("a_") {
         let moving = format!("https://cdn.discordapp.com/avatar-decoration-presets/{}.png?size=96&passthrough=true", d.asset);
@@ -1128,6 +1135,13 @@ pub fn decoration_uri(user: &discord::model::User, playing: bool) -> Option<Stri
         }
     }
     Some(still)
+}
+
+/// Whether a decoration asset is something Discord's CDN can serve: its own
+/// preset ids are digits, optionally behind an `a_` animated prefix.
+fn real_asset(asset: &str) -> bool {
+    let digits = asset.strip_prefix("a_").unwrap_or(asset);
+    digits.len() >= 8 && digits.chars().all(|c| c.is_ascii_digit())
 }
 
 /// Image for an emoji given the way Discord's APIs do: a custom emoji ID, or

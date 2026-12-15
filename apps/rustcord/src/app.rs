@@ -314,6 +314,8 @@ pub struct RustCord {
     pub fun: crate::fun::Fun,
     /// Settings → ClientFlood. Its switch, its speed, and the run in progress.
     pub flood: crate::flood::Flood,
+    /// What was being worn the last time the messages in memory were re-dressed.
+    larp_fp: u64,
     /// The early-access notice, shown once each time Discord is entered.
     pub beta_notice: bool,
     /// The account of the running session (None in the demo or logged out).
@@ -816,6 +818,7 @@ impl RustCord {
             fake_fp: 0,
             fun: crate::fun::Fun::load(),
             flood: crate::flood::Flood::load(),
+            larp_fp: 0,
             beta_notice: true,
             account: None,
             token: None,
@@ -1659,6 +1662,15 @@ impl RustCord {
         // `store.me`, and re-dressing it here is what keeps your larp's name in the
         // little preview instead of your own showing through again.
         self.larp.dress(&mut self.store.me);
+        // And onto the lines already on screen. A message carries its own copy of
+        // its author, so dressing the session user does not reach the transcript:
+        // your own name kept its plain font and bare picture until the channel was
+        // re-read. Only walked when what is worn actually changes.
+        let worn = self.larp.cosmetic_fp();
+        if worn != self.larp_fp {
+            self.larp_fp = worn;
+            self.store.wear_me();
+        }
     }
 
     fn handle_event(&mut self, event: Event) {

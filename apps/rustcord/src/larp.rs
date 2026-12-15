@@ -37,6 +37,18 @@ pub fn larp_id(index: usize) -> Id {
 /// Larp accounts count against nothing, but a switcher with 50 rows is useless.
 pub const MAX_LARP: usize = 12;
 
+/// The legacy-discriminator value that puts a larp account on one of Discord's
+/// five default avatars: from its key, never 0 (which Discord reads as a brand-new
+/// username system account and hashes out of the id instead), and different for
+/// different keys so accounts without a picture of their own can be told apart.
+pub fn default_avatar_seed(key: &str) -> u64 {
+    let mut h: u64 = 5381;
+    for b in key.as_bytes() {
+        h = h.wrapping_mul(33).wrapping_add(*b as u64);
+    }
+    1 + h % 5
+}
+
 /// A badge BadgeForge puts on the profile. Its name and icon come from
 /// Discord's own badge API (`/users/@me/badges`), which is what the "Your
 /// badges" window already reads, so the artwork is the real artwork and not a
@@ -150,9 +162,10 @@ pub struct LarpAccount {
     pub badges: Vec<ForgedBadge>,
     /// Wears Nitro too (`premium_type` 2 while this one is on).
     pub nitro: bool,
-    /// The cosmetics THIS account wears, rather than one global set: a name style,
-    /// a banner, an effect, a frame. `None` borrows the global [`Larp::look`], which
-    /// is what every file written before this holds, and what the real account wears.
+    /// The cosmetics THIS account wears, as its own set: a name style, a banner, an
+    /// effect, a frame, a join date. A profile that never got one wears nothing —
+    /// the global [`Larp::look`] is only ever the real account's, so dressing one
+    /// profile up cannot dress up the others.
     pub look: Option<Look>,
     /// Which Nitro perks this account wears. `None`: the global switches.
     pub unlocks: Option<NitroUnlocks>,
@@ -179,10 +192,10 @@ impl LarpAccount {
             // base64, which only ui::larp's painter can draw.
             avatar: self.avatar_uri(),
             // Discord picks its default avatar from the legacy discriminator
-            // (`d % 5`), and index 0 is its blurple one. A larp account has no
-            // picture by design, so it asks for that one rather than leaving it
-            // to be hashed out of a reserved id, which came up yellow.
-            discriminator: Some("5".to_string()),
+            // (`d % 5`). Every account used to ask for the same one, so two larp
+            // accounts with no picture of their own were the same blurple face —
+            // each now gets its own, chosen from its key and stable across runs.
+            discriminator: Some(default_avatar_seed(&self.key).to_string()),
             premium_type: self.nitro.then_some(2),
             banner: crate::pictures::uri_of(&self.banner_url),
             accent_color: self.accent,
@@ -397,8 +410,16 @@ impl Larp {
         if l.accent.is_some() {
             u.accent_color = l.accent;
         }
-        if l.decoration.is_some() {
+        if l.decoration.as_deref().is_some_and(|a| !a.trim().is_empty()) {
             u.avatar_decoration_data = l.decoration.as_ref().map(|asset| discord::model::AvatarDecoration { asset: asset.clone(), sku_id: Some(Id(0)) });
+        }
+        // The nameplate: the profile editor keeps it as an asset name, and the card
+        // paints a nameplate out of `collectibles`, so that is where it goes. Nothing
+        // read this before, which is why a chosen nameplate never appeared anywhere.
+        if let Some(plate) = l.nameplate.as_deref().map(str::trim).filter(|a| !a.is_empty()) {
+            u.collectibles = Some(discord::model::Collectibles {
+                nameplate: Some(discord::model::Nameplate { asset: plate.to_string(), palette: None, label: None, sku_id: plate.parse::<u64>().ok().map(Id) }),
+            });
         }
     }
 
@@ -484,20 +505,24 @@ impl Larp {
             }
         }
         let meta = p.user_profile.get_or_insert_with(Default::default);
-        if n.banner {
-            if let Some(b) = l.banner.as_deref().map(str::trim).filter(|b| !b.is_empty()) {
-                p.user.banner = Some(b.to_string());
-                meta.banner = Some(b.to_string());
-            }
-            if let Some(t) = l.theme.clone().filter(|t| t.len() >= 2) {
-                meta.theme_colors = Some(t);
-            }
-            if let Some(a) = l.accent {
-                p.user.accent_color = Some(a);
-                meta.accent_color = Some(a);
-            }
+        // Chosen means worn. These are drawn locally, so the per-feature switches
+        // don't get to un-decide something the profile already says it wears — that
+        // was the "the second I save it disappears": the write landed, the card
+        // then asked a switch that was off and printed nothing. The master switch
+        // above still turns the whole thing off.
+        if let Some(b) = l.banner.as_deref().map(str::trim).filter(|b| !b.is_empty()) {
+            p.user.banner = Some(b.to_string());
+            meta.banner = Some(b.to_string());
         }
-        if n.collectibles {
+        if let Some(t) = l.theme.clone().filter(|t| t.len() >= 2) {
+            meta.theme_colors = Some(t);
+        }
+        if let Some(a) = l.accent {
+            p.user.accent_color = Some(a);
+            meta.accent_color = Some(a);
+        }
+        let _ = n;
+        {
             // An effect named by its shop id is worn as Discord wears one (its
             // picture is looked up by that id); one named by its asset is worn as
             // a decoration, which needs nothing but the name.
@@ -512,6 +537,11 @@ impl Larp {
             if let Some(d) = l.decoration.as_deref().map(str::trim).filter(|d| !d.is_empty()) {
                 p.user.avatar_decoration_data = Some(discord::model::AvatarDecoration { asset: d.to_string(), sku_id: Some(Id(0)) });
             }
+            if let Some(plate) = l.nameplate.as_deref().map(str::trim).filter(|a| !a.is_empty()) {
+                p.user.collectibles = Some(discord::model::Collectibles {
+                    nameplate: Some(discord::model::Nameplate { asset: plate.to_string(), palette: None, label: None, sku_id: plate.parse::<u64>().ok().map(Id) }),
+                });
+            }
         }
     }
 
@@ -520,11 +550,11 @@ impl Larp {
     pub fn dress(&self, me: &mut Option<User>) {
         if let Some(u) = me.as_mut() {
             self.apply_look(u);
-            if self.active_account().is_some() {
+            if let Some(a) = self.active_account() {
                 // Re-asserted every frame: READY writes the real user back, and
                 // its snowflake would otherwise decide the default avatar again.
                 u.avatar = None;
-                u.discriminator = Some("5".to_string());
+                u.discriminator = Some(default_avatar_seed(&a.key).to_string());
             }
         }
     }
@@ -590,6 +620,19 @@ impl Larp {
             }
         }
         &mut self.nitro
+    }
+
+    /// A number that changes when what is being worn changes. The app re-dresses the
+    /// messages already in memory when it moves, rather than walking every transcript
+    /// on every frame.
+    pub fn cosmetic_fp(&self) -> u64 {
+        let l = self.worn_look();
+        let s = format!("{l:?}|{}", self.active.as_deref().unwrap_or_default());
+        let mut h: u64 = 14695981039346656037;
+        for b in s.as_bytes() {
+            h = (h ^ *b as u64).wrapping_mul(1099511628211);
+        }
+        h
     }
 
     /// Whether LocalNitro is doing anything at all.

@@ -2271,6 +2271,43 @@ impl Store {
 
     /// Insert a live message. Ignored (returns false) if the channel's history
     /// hasn't been loaded yet, so RustCord never shows a channel with a gap.
+    /// The cosmetics you wear locally, onto a message's own copy of its author. A
+    /// name style and an avatar decoration belong to the person, but BadgeForge and
+    /// LocalNitro keep them in RustCord's settings rather than in Discord's payload,
+    /// so the `author` object each message carries has none. Without this your own
+    /// lines came out with a plain name and a bare picture, however the corner of the
+    /// client was dressed.
+    fn wear_author(&self, author: &mut User) {
+        let Some(me) = self.me.as_ref().filter(|me| me.id == author.id) else { return };
+        author.avatar_decoration_data.clone_from(&me.avatar_decoration_data);
+        author.display_name_styles.clone_from(&me.display_name_styles);
+        author.collectibles.clone_from(&me.collectibles);
+    }
+
+    /// Re-apply what is being worn to the messages from yourself already in memory:
+    /// an accessory was set, or an account switched, and the old copies remember the
+    /// look from before it happened.
+    pub fn wear_me(&mut self) {
+        let Some(me) = self.me.clone() else { return };
+        if me.avatar_decoration_data.is_none() && me.display_name_styles.is_none() && me.collectibles.is_none() {
+            return;
+        }
+        if let Some(u) = self.users.get_mut(&me.id) {
+            u.avatar_decoration_data.clone_from(&me.avatar_decoration_data);
+            u.display_name_styles.clone_from(&me.display_name_styles);
+            u.collectibles.clone_from(&me.collectibles);
+        }
+        for cm in self.messages.values_mut() {
+            for m in cm.list.iter_mut() {
+                if m.author.id == me.id {
+                    m.author.avatar_decoration_data.clone_from(&me.avatar_decoration_data);
+                    m.author.display_name_styles.clone_from(&me.display_name_styles);
+                    m.author.collectibles.clone_from(&me.collectibles);
+                }
+            }
+        }
+    }
+
     pub fn insert_message(&mut self, mut m: Message) -> bool {
         // Messages from channels that aren't open are dropped (and their
         // authors not remembered): on a big account that's most traffic.
@@ -2278,6 +2315,7 @@ impl Store {
             return false;
         }
         self.keep_thread(&mut m);
+        self.wear_author(&mut m.author);
         let Some(cm) = self.messages.get_mut(&m.channel_id) else { return false };
         self.users.insert(m.author.id, m.author.clone());
         // Replace RustCord's optimistic copy when the gateway echoes it back.
