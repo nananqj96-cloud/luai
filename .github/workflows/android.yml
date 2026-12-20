@@ -1,0 +1,288 @@
+# Android. The user asked for exactly two builds — Windows and Android — so this
+# is the Android one, and it is honest about what it is: the first real attempt at
+# a port, not a port that already works.
+#
+# docs/android.md lists what stands between RustCord and an APK. This job starts
+# paying it off, and reports every compiler error as a check annotation (the Actions
+# log is served from a host the sandbox this is developed in cannot reach).
+#
+# `continue-on-error`: RustCord's Windows/Linux/macOS builds must not depend on
+# this one finishing.
+name: Android build
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [arena/d52e7c87-luai]
+
+permissions:
+  # The APK is attached to the rolling release, next to the Windows installer.
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: never
+  # Set here rather than inside a step so the cache below can see it: a cross build
+  # that starts from nothing takes ten minutes of dependencies before it reaches this
+  # crate, which is a long way to find out what the linker said.
+  CARGO_TARGET_DIR: target-android
+
+jobs:
+  apk:
+    runs-on: ubuntu-22.04
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      # The aarch64 artifacts only: a full build from nothing is mostly dependency
+      # compilation, and this job runs on pushes whose other build already paid for it.
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: android-aarch64
+          # Save even when the job ends in failure: this build's whole purpose for now
+          # is to get one step further each time, and the step that fails is always after
+          # hundreds of crates have already been compiled.
+          save-if: always()
+
+      - name: System libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends pkg-config cmake nasm clang libclang-dev python3
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
+
+      - name: Point the targets at the NDK
+        run: |
+          set -euo pipefail
+          ndk="${ANDROID_NDK_HOME:-$(ls -d /usr/local/lib/android/sdk/ndk/* | sort -V | tail -1)}"
+          echo "NDK: $ndk"
+          tool="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          test -x "$tool/aarch64-linux-android26-clang"
+          mkdir -p .cargo
+          # API 26, not the NDK's default 21: something in the graph links the
+          # platform's own libaaudio (its bindings come from `ndk-sys`), which the NDK
+          # only stubs from API 26 up, so an api-21 link failed with
+          # "unable to find library -laaudio". 26 is also what the manifest sets as
+          # min_sdk_version, so the two now agree about what a phone has to run this.
+          for abi in aarch64-linux-android:26 armv7-linux-androideabi:26 x86_64-linux-android:26; do
+            t="${abi%%:*}"; api="${abi##*:}"
+            cc="$tool/${t}${api}-clang"
+            [ "$t" = armv7-linux-androideabi ] && cc="$tool/armv7a-linux-androideabi${api}-clang"
+            {
+              echo "[target.$t]"
+              echo "linker = \"$cc\""
+              echo "ar = \"$tool/llvm-ar\""
+              # No extra rustflags. Earlier this line passed `-C link-arg=-lbinderfs`,
+              # which is what the build then died on: no NDK ships a libbinderfs, and
+              # the flag was a guess copied in, not something the crate graph asks for.
+              # `--allow-multiple-definition` went with it for the same reason; a
+              # duplicate symbol should be a failure this fork gets told about.
+            } >> .cargo/config.toml
+            up="$(echo "$t" | tr 'a-z-' 'A-Z_')"
+            echo "CC_${up}=$cc" >> "$GITHUB_ENV"
+            echo "CXX_${up}=$tool/${t}${api}-clang++" >> "$GITHUB_ENV"
+            echo "AR_${up}=$tool/llvm-ar" >> "$GITHUB_ENV"
+            # Position-independent C/C++, which the targets do not get by default and
+            # this crate needs as a cdylib: a static library built without -fPIC cannot
+            # be linked into a shared one ("relocation R_AARCH64_ADR_PREL_PG_HI21
+            # against symbol ... recompile with -fPIC"), and mimalloc, ring and cpal's
+            # oboe are all C or C++ built by cc-rs / cmake. cc-rs reads CFLAGS_<target>,
+            # the NDK's own toolchain file passes it on.
+            echo "CFLAGS_${up}=-fPIC" >> "$GITHUB_ENV"
+            echo "CXXFLAGS_${up}=-fPIC" >> "$GITHUB_ENV"
+          done
+          echo "ANDROID_NDK_HOME=$ndk" >> "$GITHUB_ENV"
+          echo "NDK_HOME=$ndk" >> "$GITHUB_ENV"
+          echo "CARGO_TARGET_DIR=$PWD/target-android" >> "$GITHUB_ENV"
+          # ring (via cc-rs) asks for the tool by its bare NDK name, e.g.
+          # "aarch64-linux-android-clang", which only resolves if the toolchain's
+          # bin directory is on PATH: without it the build script dies with
+          # 'failed to find tool "aarch64-linux-android-clang"'. The NDK ships
+          # both that name and the API-qualified one used as the linker above.
+          echo "$tool" >> "$GITHUB_PATH"
+
+      - name: Compile for aarch64-linux-android
+        # `--lib` only: an APK has no executable in it, so the `[[bin]]` that the
+        # desktop builds is not something Android can run, and linking it is a
+        # second thing to get wrong. The library is what `cargo apk` puts in the APK.
+        # `--locked` is not used: this fork adds android-activity's activity
+        # feature, so the lock file is resolved fresh here and committed once the
+        # port settles.
+        run: |
+          set +e
+          cargo build -p rustcord --lib --target aarch64-linux-android --release --message-format=json > a.json 2> a.err
+          code=$?
+          set -e
+          python3 .github/workflows/report-errors.py a.json
+          echo "--- crates still standing in the way ---"
+          python3 - <<'PY'
+          import json, collections
+          seen = collections.Counter()
+          for line in open('a.json', encoding='utf-8', errors='replace'):
+              line = line.strip()
+              if not line.startswith('{'):
+                  continue
+              try:
+                  m = json.loads(line)
+              except ValueError:
+                  continue
+              if m.get('reason') == 'compiler-message' and (m.get('message') or {}).get('level') == 'error':
+                  seen[((m.get('target') or {}).get('name')) or '?'] += 1
+              if m.get('reason') == 'build-script-executed' and not (m.get('message') or {}).get('success', True):
+                  seen['build-script:' + str(((m.get('package_id') or {}).get('source') or '?'))] += 1
+          print('::notice::' + (', '.join(f'{n} ({c})' for n, c in seen.most_common(12)) if seen else 'no rustc errors: something else stopped it'))
+          PY
+          # A build script's own complaint is the useful part, and it sits in the
+          # block after the "failed to run custom build command" line, not in a
+          # rustc message -- so the annotation reporter above can't see it.
+          python3 - <<'PY'
+          import re
+          text = open('a.err', encoding='utf-8', errors='replace').read()
+          for m in re.finditer(r"error: failed to run custom build command for `([^`]+)`(.{0,6000})", text, re.S):
+              crate, rest = m.group(1), m.group(2)
+              # '--- stderr' is the part that says why; annotation bodies are
+              # short, so the first lines go out one at a time.
+              tail = rest.split('--- stderr', 1)
+              body = (tail[1] if len(tail) > 1 else rest).strip().splitlines()
+              print("::error file=apps/rustcord/Cargo.toml,line=1::%s: build script failed" % crate)
+              for line in body[:8]:
+                  line = line.strip()
+                  if line:
+                      print("::error file=apps/rustcord/Cargo.toml,line=1::%s | %s" % (crate, line[:380].replace("%", "%25")))
+          for l in text.splitlines():
+              if l.startswith('error[') or (l.startswith('error:') and 'custom build command' not in l):
+                  print("::error::" + l.strip()[:400].replace("%", "%25"))
+          # A failed *link* says nothing in rustc messages and its lines do not start
+          # with "error:" -- `ld.lld: error: undefined symbol: ...` is the whole of the
+          # reason, and it sits just after the "linking with ... failed" line.
+          at = text.find('error: linking with')
+          if at < 0:
+              at = text.find('linking with')
+          for l in (text[at:at + 9000] if at >= 0 else '').splitlines():
+              l = l.strip()
+              if l.startswith('ld.lld:') or 'undefined symbol' in l or l.startswith('>>>'):
+                  print("::error::" + l[:400].replace("%", "%25"))
+          PY
+          # And the raw end of it, whatever the shape of the failure: cargo's last
+          # lines are the ones a link error leaves something useful in.
+          python3 - <<'PY'
+          import os
+          try:
+              tail = open('a.err', encoding='utf-8', errors='replace').read()[-2600:]
+          except OSError:
+              tail = ''
+          for l in [x for x in tail.splitlines() if x.strip()][-14:]:
+              # A notice, not an error: this runs whether or not the build failed, and an
+              # annotation that looks like a failure on a green step teaches people to
+              # ignore the ones that matter.
+              print("::notice::stderr | " + l.strip()[:400].replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A"))
+          PY
+          # Who asked for the library that is missing: a `#[link]` attribute lives in
+          # the rlib's metadata, so the file that contains its name is the crate that
+          # asked for it. Together with the list of stubs the NDK really has, that is
+          # the whole of what a link failure needs answered.
+          python3 - <<'PY'
+          import glob, os, re
+          ndk = os.environ.get("ANDROID_NDK_HOME") or ""
+          sysroot = os.path.join(ndk, "toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android")
+          wanted = set()
+          for l in open('a.err', encoding='utf-8', errors='replace'):
+              wanted.update(re.findall(r"unable to find library -l([A-Za-z0-9_.+-]+)", l))
+          for lib in sorted(wanted)[:6]:
+              hits = set()
+              for f in glob.glob('target-android/aarch64-linux-android/release/deps/*.rlib'):
+                  try:
+                      blob = open(f, 'rb').read()
+                  except OSError:
+                      continue
+                  if lib.encode() in blob:
+                      n = os.path.basename(f)
+                      hits.add(re.split(r"[-.]", n[3:] if n.startswith('lib') else n)[0])
+                  if len(hits) >= 5:
+                      break
+              where = [a for a in ("21", "24", "26", "28", "29", "31", "33", "34") if os.path.exists(os.path.join(sysroot, a, "lib%s.so" % lib))]
+              print("::error::lib%s.so: asked for by %s; the NDK has a stub at api %s" % (
+                  lib, ", ".join(sorted(hits)) or "unknown", ", ".join(where) or "NONE"))
+          PY
+          ls -la target-android/aarch64-linux-android/release/librustcord.so 2>/dev/null || echo "no librustcord.so yet"
+          exit $code
+
+      - name: Package an APK
+        # cargo-apk writes the AndroidManifest from apps/rustcord/Cargo.toml's
+        # [package.metadata.android], drops the .so into lib/arm64-v8a/ and signs it.
+        #
+        # It is the preferred route, and it is not trusted on its own: a build has been
+        # seen to sign an APK whose librustcord.so was 1 KB (the program is 20 MB), and
+        # then panic while reading cargo's artifacts back. So the size of what went in is
+        # checked, and when it is wrong the APK is put together here with the SDK's own
+        # aapt2/zipalign/apksigner from the library the compile step built.
+        env:
+          # A release APK has to be signed by something. With the repository's own
+          # signing key (two secrets) every build is signed by the same key, which is
+          # what lets an installed copy be updated in place. Without them the build
+          # makes a key here and loses it with the runner, and says so.
+          ANDROID_KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          set +e
+          # cargo-apk is not run here any more, and it is worth recording why: twice it
+          # built an APK whose `lib/arm64-v8a/librustcord.so` entry was 0 bytes (the
+          # program is 25 MB) before panicking in cargo-subcommand's artifact reader, and
+          # an APK like that installs, shows nothing, and reports a green build. The
+          # library the compile step built is real, so package-apk.sh puts the APK
+          # together with the SDK's own aapt2/zipalign/apksigner instead. The
+          # `[package.metadata.android]` table in Cargo.toml still describes the same app
+          # for anyone who wants cargo-apk, and package-apk.sh reads it rather than
+          # repeating it.
+          .github/workflows/keystore.sh .ci-keystore/rustcord.jks keystore.env
+          [ -f keystore.env ] && . ./keystore.env
+          .github/workflows/package-apk.sh
+          rc=$?
+          python3 - <<'PY'
+          import re
+          try:
+              text = open('apk.log', encoding='utf-8', errors='replace').read()
+          except OSError:
+              text = ''
+          lines = [l.strip() for l in text.splitlines() if l.strip()]
+          picks = [l for l in lines if re.match(r"(?i)^(error|failed|caused by|cannot|unable|no such|===)|panicked|error\[", l)]
+          for l in picks[:12]:
+              print("::error::apk | " + l[:400].replace("%", "%25").replace("\r", ""))
+          for l in lines[-10:]:
+              print("::error::apk tail | " + l[:400].replace("%", "%25").replace("\r", ""))
+          PY
+          exit $rc
+
+      - name: Publish the APK
+        # The same rolling release the site links for Windows, so one page carries both,
+        # and `gh release upload --clobber` only touches the two files named here: the
+        # installer and the ad stay where they are.
+        #
+        # Debug-signed unless the repository has a signing key (see keystore.sh): it is a
+        # preview build, it has never been run on a phone by anyone here, and docs/android.md
+        # says so on the same page as the link.
+        if: success()
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          apk="DiscordRohie-android-arm64.apk"
+          test -s "$apk" || { echo "::error::$apk is missing: packaging said it succeeded"; exit 1; }
+          inner="$(unzip -l "$apk" | awk '/librustcord\.so$/ {print $1; exit}')"
+          echo "::notice::$apk: $(stat -c %s "$apk") bytes, library inside ${inner:-0} bytes"
+          if [ "${inner:-0}" -lt 5000000 ]; then echo "::error::$apk contains a ${inner:-0}-byte library"; exit 1; fi
+          sha256sum "$apk" > "$apk.sha256"
+          gh release upload larp-windows-latest "$apk" "$apk.sha256" --clobber
+          echo "::notice::https://github.com/$GITHUB_REPOSITORY/releases/download/larp-windows-latest/$apk"
+
+      - uses: actions/upload-artifact@v7
+        if: success()
+        with:
+          name: RustCord-android-arm64
+          path: |
+            DiscordRohie-android-arm64.apk
+            DiscordRohie-android-arm64.apk.sha256
