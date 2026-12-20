@@ -174,6 +174,12 @@ pub fn real_main() -> eframe::Result<()> {
 ///
 /// Built by `.github/workflows/android.yml` with `cargo-apk`, which writes the
 /// manifest from `[package.metadata.android]` in `Cargo.toml`.
+///
+/// Nothing here multiplies sizes by the screen's density: winit's Android window
+/// already reports `scale_factor` as `density / 160` and eframe scales by it, so a
+/// phone gets Discord's measurements at the same physical size they have on a
+/// monitor — which is the opposite of what a phone wants, and the reason
+/// `docs/android.md` calls the layout unfinished.
 #[cfg(target_os = "android")]
 mod android {
     use android_activity::AndroidApp;
@@ -183,11 +189,6 @@ mod android {
     /// `android_main` runs once per activity; eframe's `run_native` must not be
     /// re-entered from two of them at a time.
     static BUSY: Mutex<()> = Mutex::new(());
-
-    /// The activity that started this process, if it was Android that started it.
-    pub fn app() -> Option<&'static AndroidApp> {
-        APP.get()
-    }
 
     /// eframe builds its own winit event loop and offers no Android entry of its
     /// own, so the handle has to be pushed into the builder from here: without it
@@ -207,18 +208,6 @@ mod android {
         options.viewport.transparent = Some(false);
     }
 
-    /// Where an app may write on Android: its own data folder, which no other app
-    /// can read. Handed to `paths` before anything tries to open a file.
-    pub fn data_dir() -> Option<std::path::PathBuf> {
-        APP.get().and_then(|a| a.internal_data_path())
-    }
-
-    /// The screen's density as a scale factor, so a font sized for a monitor is not
-    /// the size of a thumbnail on a phone.
-    pub fn scale() -> f32 {
-        APP.get().map(|a| (a.display_metrics().density as f32) / 160.0_f32).unwrap_or(1.0)
-    }
-
     /// The entry the platform's `NativeActivity` looks for, on a thread of the
     /// activity's own. `real_main` installs the logcat logger through
     /// `diagnostics::init` (see `paths::android::adopt` for the folders), so nothing
@@ -228,7 +217,7 @@ mod android {
         let _ = APP.set(app.clone());
         crate::paths::android::adopt(&app);
         let _keep = BUSY.lock();
-        if let Err(e) = real_main() {
+        if let Err(e) = crate::real_main() {
             log::error!("the window ended: {e}");
         }
         log::info!("Discord Rohie {} left the window", env!("CARGO_PKG_VERSION"));

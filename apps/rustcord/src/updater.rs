@@ -280,6 +280,9 @@ impl Install {
         writable(app.parent()?).then(|| Self::Mac(app.to_path_buf()))
     }
 
+    /// Anywhere else (Android): this copy cannot replace itself, so there is no
+    /// install to name. `Install` has no variant left to match on there, which is why
+    /// the arms below end in a `_` under the same condition.
     #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
     fn find(_pretend: bool) -> Option<Self> {
         None
@@ -294,6 +297,8 @@ impl Install {
             Self::Linux(exe) => exe.clone(),
             #[cfg(target_os = "macos")]
             Self::Mac(app) => app.join("Contents").join("MacOS").join("rustcord"),
+            #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
+            _ => PathBuf::new(),
         }
     }
 
@@ -306,6 +311,8 @@ impl Install {
             Self::Linux(_) => format!("RustCord-{version}-linux-x86_64.tar.gz"),
             #[cfg(target_os = "macos")]
             Self::Mac(_) => format!("RustCord-{version}-macos-universal.dmg"),
+            #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
+            _ => String::new(),
         }
     }
 
@@ -325,6 +332,8 @@ impl Install {
             Self::Mac(app) => {
                 let _ = std::fs::remove_dir_all(aside_app(app, "old"));
             }
+            #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
+            _ => {}
         }
     }
 
@@ -337,6 +346,8 @@ impl Install {
             Self::Linux(exe) => install_tarball(file, exe, version),
             #[cfg(target_os = "macos")]
             Self::Mac(app) => install_dmg(file, app, version),
+            #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
+            _ => Err("this platform has no installer of its own".to_string()),
         }
     }
 }

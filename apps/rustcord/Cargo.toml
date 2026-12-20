@@ -109,9 +109,6 @@ android-activity = { version = "0.6", features = ["native-activity"] }
 # activity handle is handed to it through `NativeOptions::event_loop_builder` (see
 # `src/lib.rs`) — which needs winit's Android extension trait in scope here.
 winit = { version = "0.30", default-features = false, features = ["android-native-activity"] }
-# Android is `cfg(unix)`, and the folder permissions and allocator calls are behind
-# that; logcat is reached directly (`diagnostics::init_logcat`), with no crate for it.
-libc = "0.2"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 # The notification-area icon (StatusNotifierItem over D-Bus). Pure Rust: no

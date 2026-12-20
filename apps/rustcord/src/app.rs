@@ -39,6 +39,10 @@ pub struct LoginState {
     pub open_error: Option<String>,
     /// Where the login page goes: under the title bar and the notice bar.
     pub webview_rect: Option<egui::Rect>,
+    /// Android: what has been typed into the token box (a phone has no login page
+    /// to show, so it is asked for the token — see `ui/login.rs`).
+    #[cfg(target_os = "android")]
+    pub token_draft: String,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -104,6 +108,8 @@ const CREDENTIAL_STORE: &str = if cfg!(windows) {
     "Windows Credential Manager"
 } else if cfg!(target_os = "macos") {
     "the macOS Keychain"
+} else if cfg!(target_os = "android") {
+    "the app's own private folder"
 } else {
     "the desktop's keyring (Secret Service)"
 };
@@ -4245,6 +4251,14 @@ impl RustCord {
         }
         if self.screen != Screen::Login {
             self.retire_login_view();
+            return;
+        }
+        // Android has no login page to open: a webview there belongs to the
+        // activity, not to a window this app draws into, so a phone is asked for the
+        // token instead (see `ui/login.rs`) and nothing is created here.
+        #[cfg(target_os = "android")]
+        if true {
+            self.login.webview_rect = None;
             return;
         }
         let Some(rect) = self.login.webview_rect else { return };

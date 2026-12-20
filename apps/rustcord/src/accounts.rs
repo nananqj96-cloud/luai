@@ -71,8 +71,58 @@ pub fn log_out_all() {
     }
 }
 
-fn entry(name: &str) -> Option<keyring::Entry> {
-    keyring::Entry::new(SERVICE, name).ok()
+/// One saved login. The desktop keeps it where the system keeps secrets; Android
+/// has no service for an app to ask (a keystore entry needs the platform's
+/// `KeystoreManager`, which is Java), so there it is a file in the app's own data
+/// folder, which the OS gives no other app — the same three calls either way, and
+/// the log names the store it used (`CREDENTIAL_STORE`).
+#[cfg(not(target_os = "android"))]
+struct Credential(keyring::Entry);
+
+#[cfg(not(target_os = "android"))]
+impl Credential {
+    fn open(name: &str) -> Option<Self> {
+        keyring::Entry::new(SERVICE, name).ok().map(Self)
+    }
+    fn get_password(&self) -> Option<String> {
+        self.0.get_password().ok()
+    }
+    fn set_password(&self, secret: &str) -> Result<(), String> {
+        self.0.set_password(secret).map_err(|e| e.to_string())
+    }
+    fn delete_credential(&self) {
+        let _ = self.0.delete_credential();
+    }
+}
+
+#[cfg(target_os = "android")]
+struct Credential(std::path::PathBuf);
+
+#[cfg(target_os = "android")]
+impl Credential {
+    fn open(name: &str) -> Option<Self> {
+        Some(Self(crate::paths::config_dir()?.join(format!("login-{}.txt", name.replace([':', '/', '\\', ' '], "-")))))
+    }
+    fn get_password(&self) -> Option<String> {
+        std::fs::read_to_string(&self.0).ok().map(|s| s.trim_end_matches(['\n', '\r']).to_string()).filter(|s| !s.is_empty())
+    }
+    fn set_password(&self, secret: &str) -> Result<(), String> {
+        use std::io::Write;
+        use std::os::unix::fs::OpenOptionsExt;
+        if let Some(dir) = self.0.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        // 0600: the folder is private to this app already, and this is a login.
+        let mut f = std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&self.0).map_err(|e| e.to_string())?;
+        f.write_all(secret.as_bytes()).map_err(|e| e.to_string())
+    }
+    fn delete_credential(&self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
+fn entry(name: &str) -> Option<Credential> {
+    Credential::open(name)
 }
 
 fn entry_name(id: Id) -> String {
@@ -81,13 +131,13 @@ fn entry_name(id: Id) -> String {
 
 /// The saved token of this account.
 pub fn token(id: Id) -> Option<String> {
-    entry(&entry_name(id))?.get_password().ok()
+    entry(&entry_name(id))?.get_password()
 }
 
 /// Keep this account's token for next time; false (and logged) when the OS
 /// credential store won't keep it.
 fn store_token(id: Id, token: &str) -> bool {
-    match entry(&entry_name(id)).ok_or(keyring::Error::NoEntry).and_then(|e| e.set_password(token)) {
+    match entry(&entry_name(id)).ok_or_else(|| "no credential store".to_string()).and_then(|e| e.set_password(token)) {
         Ok(()) => true,
         Err(e) => {
             log::warn!("accounts: couldn't keep the login in the OS credential store: {e}");
@@ -128,7 +178,7 @@ impl Saved {
     /// (it is removed when the account logs out).
     fn adopt_legacy() -> Self {
         let mut saved = Self::default();
-        let Some(token) = entry(LEGACY_ENTRY).and_then(|e| e.get_password().ok()) else { return saved };
+        let Some(token) = entry(LEGACY_ENTRY).and_then(|e| e.get_password()) else { return saved };
         let Some(id) = token_user(&token) else {
             log::warn!("accounts: the saved login isn't in a known form; log in again");
             return saved;
@@ -201,7 +251,7 @@ impl Saved {
     /// Every saved account, plus a single-login version's login if one is left.
     fn all_logins(&self) -> Vec<(Option<Id>, String)> {
         let mut out: Vec<(Option<Id>, String)> = self.list.iter().filter_map(|a| token(a.id).map(|t| (Some(a.id), t))).collect();
-        if let Some(t) = entry(LEGACY_ENTRY).and_then(|e| e.get_password().ok()) {
+        if let Some(t) = entry(LEGACY_ENTRY).and_then(|e| e.get_password()) {
             out.push((None, t));
         }
         out
@@ -214,7 +264,7 @@ impl Saved {
         }
         // A single-login version's credential for the same account goes too.
         if let Some(e) = entry(LEGACY_ENTRY) {
-            if e.get_password().ok().as_deref().and_then(token_user) == Some(id) {
+            if e.get_password().as_deref().and_then(token_user) == Some(id) {
                 let _ = e.delete_credential();
             }
         }

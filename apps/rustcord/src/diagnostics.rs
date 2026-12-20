@@ -135,9 +135,11 @@ pub fn init() {
 fn init_logcat() {
     use std::ffi::CString;
 
+    // `c_char`, not `i8`: it is signed on x86_64 and unsigned on aarch64, and the
+    // same library is linked for both.
     #[link(name = "log")]
     extern "C" {
-        fn __android_log_write(prio: i32, tag: *const i8, msg: *const i8) -> i32;
+        fn __android_log_write(prio: i32, tag: *const std::ffi::c_char, msg: *const std::ffi::c_char) -> i32;
     }
 
     const TAG: &[u8] = b"rustcord\0";
@@ -158,7 +160,7 @@ fn init_logcat() {
             };
             let line = CString::new(format!("{}: {}", r.target(), r.args()).replace('\0', " ")).unwrap_or_default();
             // SAFETY: both strings are NUL-terminated and the call only reads them.
-            unsafe { __android_log_write(prio, TAG.as_ptr() as *const i8, line.as_ptr()) };
+            unsafe { __android_log_write(prio, TAG.as_ptr() as *const std::ffi::c_char, line.as_ptr()) };
         }
         fn flush(&self) {}
     }
