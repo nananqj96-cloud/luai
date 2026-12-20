@@ -74,12 +74,15 @@ jobs:
           echo "$tool" >> "$GITHUB_PATH"
 
       - name: Compile for aarch64-linux-android
+        # `--lib` only: an APK has no executable in it, so the `[[bin]]` that the
+        # desktop builds is not something Android can run, and linking it is a
+        # second thing to get wrong. The library is what `cargo apk` puts in the APK.
         # `--locked` is not used: this fork adds android-activity's activity
         # feature, so the lock file is resolved fresh here and committed once the
         # port settles.
         run: |
           set +e
-          cargo build -p rustcord --target aarch64-linux-android --release --message-format=json > a.json 2> a.err
+          cargo build -p rustcord --lib --target aarch64-linux-android --release --message-format=json > a.json 2> a.err
           code=$?
           set -e
           python3 .github/workflows/report-errors.py a.json
@@ -121,6 +124,16 @@ jobs:
           for l in text.splitlines():
               if l.startswith('error[') or (l.startswith('error:') and 'custom build command' not in l):
                   print("::error::" + l.strip()[:400].replace("%", "%25"))
+          # A failed *link* says nothing in rustc messages and its lines do not start
+          # with "error:" -- `ld.lld: error: undefined symbol: ...` is the whole of the
+          # reason, and it sits just after the "linking with ... failed" line.
+          at = text.find('error: linking with')
+          if at < 0:
+              at = text.find('linking with')
+          for l in (text[at:at + 9000] if at >= 0 else '').splitlines():
+              l = l.strip()
+              if l.startswith('ld.lld:') or 'undefined symbol' in l or l.startswith('>>>'):
+                  print("::error::" + l[:400].replace("%", "%25"))
           PY
           ls -la target-android/aarch64-linux-android/release/librustcord.so 2>/dev/null || echo "no librustcord.so yet"
           exit $code
