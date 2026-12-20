@@ -145,6 +145,17 @@ jobs:
               if l.startswith('ld.lld:') or 'undefined symbol' in l or l.startswith('>>>'):
                   print("::error::" + l[:400].replace("%", "%25"))
           PY
+          # And the raw end of it, whatever the shape of the failure: cargo's last
+          # lines are the ones a link error leaves something useful in.
+          python3 - <<'PY'
+          import os
+          try:
+              tail = open('a.err', encoding='utf-8', errors='replace').read()[-2600:]
+          except OSError:
+              tail = ''
+          for l in [x for x in tail.splitlines() if x.strip()][-14:]:
+              print("::error::stderr | " + l.strip()[:400].replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A"))
+          PY
           ls -la target-android/aarch64-linux-android/release/librustcord.so 2>/dev/null || echo "no librustcord.so yet"
           exit $code
 

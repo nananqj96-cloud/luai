@@ -95,6 +95,17 @@ def main(paths):
         text = " ".join((m.get("message") or "").split())
         # A span can cover a whole macro body; the first line is the useful one.
         text = text.split(" | ")[0]
+        # A failed link has no file to point at, and rustc puts the linker's own words
+        # in the diagnostic's children -- which is the only part that says *why*. The
+        # clang command line is one of those children too, and it is thousands of
+        # characters of no interest, so the interesting ones are picked by content.
+        if not f:
+            kids = [" ".join((c.get("message") or "").split()) for c in (m.get("children") or [])]
+            picks = [k for k in kids if any(w in k for w in ("ld.lld", "rust-lld", "undefined", "cannot find", "No such file", "ld: "))]
+            if not picks:
+                picks = [k[:300] for k in kids if k][:3]
+            for k in picks[:6]:
+                print(f"::error::{esc(k)[:700]}")
         key = (f, ln, code, text[:100])
         if key in seen:
             continue
