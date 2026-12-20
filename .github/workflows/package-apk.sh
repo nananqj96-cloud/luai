@@ -87,13 +87,15 @@ cp "$so" "$work/lib/arm64-v8a/librustcord.so"
 [ -n "$cxx" ] && cp "$cxx" "$work/lib/arm64-v8a/libc++_shared.so"
 
 # Anything a tool says has to come back as an annotation: this fork cannot read the
-# Actions log, and "aapt2 link failed" on its own has never told anyone why.
+# Actions log, and "aapt2 link failed" on its own has never told anyone why. The first
+# lines matter most — when aapt2 rejects an argument it says which one there, and then
+# dumps its usage, which is what the tail of the log is full of.
 report() {
     [ -f "$1" ] || return 0
     while IFS= read -r line; do
-        case "$line" in "") continue ;; esac
-        printf '::error::%s | %s\n' "$2" "${line:0:400}"
-    done < <(tail -n 8 "$1")
+        [ -n "${line// }" ] || continue
+        printf '::error::%s | %s\n' "$2" "${line:0:300}"
+    done < <(head -n 6 "$1")
 }
 
 # The launcher icon, from the same folder cargo-apk would use (see [package.metadata
@@ -101,12 +103,12 @@ report() {
 resflags=()
 if [ -d "apps/rustcord/android/res" ]; then
     mkdir -p "$work" && cp -r apps/rustcord/android/res "$work/res"
-    if ! "$aapt2" compile --dir "$work/res" -o "$work/res.zip" > "$work/aapt.log" 2>&1; then
-    echo "::warning::aapt2 compile failed for the icon; shipping without one"
-    report "$work/aapt.log" "aapt2 compile"
-else
-    resflags=(--R "$work/res.zip")
-fi
+    if "$aapt2" compile --dir "$work/res" -o "$work/res.zip" > "$work/aapt.log" 2>&1; then
+        resflags=(-R "$work/res.zip")
+    else
+        echo "::warning::aapt2 could not compile the launcher icon; shipping without one"
+        report "$work/aapt.log" "aapt2 compile"
+    fi
 fi
 
 cat > "$work/AndroidManifest.xml" <<XML
@@ -140,14 +142,27 @@ cat > "$work/AndroidManifest.xml" <<XML
 XML
 
 echo "aapt2: $("$aapt2" version 2>&1 | head -1) (build-tools $(basename "$bt")), platform $platform"
-if ! "$aapt2" link -o "$work/base.apk" --manifest "$work/AndroidManifest.xml" -I "$platform" \
-    --min-sdk-version "$min_sdk" --target-sdk-version "$target_sdk" \
-    "${resflags[@]}" --version-code "$code" --version-name "$version" > "$work/link.log" 2>&1; then
+link() {
+    "$aapt2" link -o "$work/base.apk" --manifest "$1" -I "$platform" \
+        --min-sdk-version "$min_sdk" --target-sdk-version "$target_sdk" \
+        ${3:-} --version-code "$code" --version-name "$version" > "$2" 2>&1
+}
+if ! link "$work/AndroidManifest.xml" "$work/link.log" "${resflags[*]}"; then
     echo "::error::aapt2 link failed"
     report "$work/link.log" "aapt2 link"
-    # If the manifest is what it objects to, the only way to see that is to send it back.
-    while IFS= read -r line; do printf '::error::manifest | %s\n' "${line:0:200}"; done < <(grep -vE "^\s*$" "$work/AndroidManifest.xml" | head -12)
-    exit 1
+    # A resource the linked SDK does not accept should not cost the whole APK: try again
+    # with no launcher icon at all, which is a worse app but still the app.
+    if [ ${#resflags[@]} -gt 0 ]; then
+        echo "::warning::linking again without the launcher icon"
+        sed 's/ android:icon="@mipmap\/ic_launcher"//' "$work/AndroidManifest.xml" > "$work/AndroidManifest-nores.xml"
+        if ! link "$work/AndroidManifest-nores.xml" "$work/link2.log" ""; then
+            echo "::error::aapt2 link failed without resources too"
+            report "$work/link2.log" "aapt2 retry"
+            exit 1
+        fi
+    else
+        exit 1
+    fi
 fi
 cp "$work/base.apk" "$work/app.apk"
 # -0: stored, not deflated. The loader mmaps a library out of the APK, which only works
