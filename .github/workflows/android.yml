@@ -72,6 +72,14 @@ jobs:
             echo "CC_${up}=$cc" >> "$GITHUB_ENV"
             echo "CXX_${up}=$tool/${t}${api}-clang++" >> "$GITHUB_ENV"
             echo "AR_${up}=$tool/llvm-ar" >> "$GITHUB_ENV"
+            # Position-independent C/C++, which the targets do not get by default and
+            # this crate needs as a cdylib: a static library built without -fPIC cannot
+            # be linked into a shared one ("relocation R_AARCH64_ADR_PREL_PG_HI21
+            # against symbol ... recompile with -fPIC"), and mimalloc, ring and cpal's
+            # oboe are all C or C++ built by cc-rs / cmake. cc-rs reads CFLAGS_<target>,
+            # the NDK's own toolchain file passes it on.
+            echo "CFLAGS_${up}=-fPIC" >> "$GITHUB_ENV"
+            echo "CXXFLAGS_${up}=-fPIC" >> "$GITHUB_ENV"
           done
           echo "ANDROID_NDK_HOME=$ndk" >> "$GITHUB_ENV"
           echo "NDK_HOME=$ndk" >> "$GITHUB_ENV"
