@@ -207,18 +207,38 @@ jobs:
         # Only reached if the library actually built. cargo-apk writes the
         # AndroidManifest from apps/rustcord/Cargo.toml's [package.metadata.android],
         # drops the .so into lib/arm64-v8a/ and signs a debug APK.
+        #
+        # Its output goes to a file and comes back as annotations, for the same reason
+        # the compile step's does: the Actions log is not readable from where this fork
+        # is developed, and "cargo-apk failed (exit 1)" on its own says nothing about
+        # the SDK, the manifest or the signing.
         if: success()
+        shell: bash
         run: |
           set +e
-          cargo install cargo-apk --locked
-          cargo apk build -p rustcord --release
+          echo "=== cargo install cargo-apk" > apk.log
+          cargo install cargo-apk --locked >> apk.log 2>&1
+          echo "=== cargo apk build (exit $?)" >> apk.log
+          cargo apk build -p rustcord --release >> apk.log 2>&1
           code=$?
           set -e
+          echo "cargo apk build exit: $code"
+          find target-android -name '*.apk' -exec ls -la {} \; 2>/dev/null
+          python3 - <<'PY'
+          import re
+          try:
+              text = open('apk.log', encoding='utf-8', errors='replace').read()
+          except OSError:
+              text = ''
+          picks = [l.strip() for l in text.splitlines() if re.match(r"(?i)^\s*(error|warning: unused|failed|caused by|thread '\S+' panicked|no such file|not found|cannot|unable)", l.strip())]
+          for l in (picks or [x.strip() for x in text.strip().splitlines() if x.strip()])[-14:]:
+              print("::error::apk | " + l[:400].replace("%", "%25").replace("\r", ""))
+          PY
           if [ "$code" -ne 0 ]; then
             echo "::error::cargo-apk failed (exit $code): the library built, the packaging did not"
             exit $code
           fi
-          find target-android -name '*.apk' -exec ls -la {} \;
+          ls -la target-android/aarch64-linux-android/release/librustcord.so
 
       - name: Publish the APK
         # The same rolling release the site links for Windows. Debug-signed: it
