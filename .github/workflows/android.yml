@@ -58,10 +58,11 @@ jobs:
           tool="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin"
           test -x "$tool/aarch64-linux-android26-clang"
           mkdir -p .cargo
-          # API 26, not the NDK's default 21: cpal's Android host links the platform's
-          # own libaaudio, which the NDK only ships a stub for from API 26 up, so an
-          # api-21 link says "unable to find library -laaudio" and nothing else. 26 is
-          # also what the manifest sets as min_sdk_version, so the two agree.
+          # API 26, not the NDK's default 21: something in the graph links the
+          # platform's own libaaudio (its bindings come from `ndk-sys`), which the NDK
+          # only stubs from API 26 up, so an api-21 link failed with
+          # "unable to find library -laaudio". 26 is also what the manifest sets as
+          # min_sdk_version, so the two now agree about what a phone has to run this.
           for abi in aarch64-linux-android:26 armv7-linux-androideabi:26 x86_64-linux-android:26; do
             t="${abi%%:*}"; api="${abi##*:}"
             cc="$tool/${t}${api}-clang"
@@ -70,7 +71,11 @@ jobs:
               echo "[target.$t]"
               echo "linker = \"$cc\""
               echo "ar = \"$tool/llvm-ar\""
-              echo "rustflags = [\"-C\", \"link-arg=-lbinderfs\", \"-C\", \"link-arg=-Wl,--allow-multiple-definition\"]"
+              # No extra rustflags. Earlier this line passed `-C link-arg=-lbinderfs`,
+              # which is what the build then died on: no NDK ships a libbinderfs, and
+              # the flag was a guess copied in, not something the crate graph asks for.
+              # `--allow-multiple-definition` went with it for the same reason; a
+              # duplicate symbol should be a failure this fork gets told about.
             } >> .cargo/config.toml
             up="$(echo "$t" | tr 'a-z-' 'A-Z_')"
             echo "CC_${up}=$cc" >> "$GITHUB_ENV"
