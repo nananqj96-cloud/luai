@@ -33,3 +33,7 @@ rustcord.exe.keep
 .claude/
 .vscode/
 .idea/
+
+# The keystore the Android build signs with when the repository has no signing
+# secret of its own: made by the workflow, inside the runner, never committed.
+.ci-keystore/

@@ -218,10 +218,35 @@ jobs:
         # the SDK, the manifest or the signing.
         if: success()
         shell: bash
+        env:
+          # A release APK has to be signed by something. With the repository's own
+          # signing key (two secrets) every build is signed by the same key, which is
+          # what lets an installed copy be updated in place. Without them the build
+          # makes a key here and loses it with the runner, and says so.
+          ANDROID_KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
         run: |
           set +e
           echo "=== cargo install cargo-apk" > apk.log
           cargo install cargo-apk --locked >> apk.log 2>&1
+          echo "=== signing key" >> apk.log
+          ks="$PWD/.ci-keystore/rustcord.jks"; pass="rustcord-ci-preview"
+          mkdir -p "$PWD/.ci-keystore"
+          if [ -n "${ANDROID_KEYSTORE_B64:-}" ]; then
+              echo "signing with the repository's key (ANDROID_KEYSTORE secret)" >> apk.log
+              printf '%s' "$ANDROID_KEYSTORE_B64" | base64 -d > "$ks" || echo "keystore decode failed" >> apk.log
+              pass="${ANDROID_KEYSTORE_PASSWORD:-rustcord-ci-preview}"
+          else
+              # On stdout, not in the log file: a workflow command only becomes an
+              # annotation that way, and the annotation is the half of this anyone can
+              # read after the fact.
+              echo "::warning::no ANDROID_KEYSTORE secret: this build generates a signing key, uses it once and throws it away, so an installed copy cannot be updated in place -- uninstall it first. Set ANDROID_KEYSTORE (base64 of a keystore) and ANDROID_KEYSTORE_PASSWORD for a stable signature."
+              kt="${JAVA_HOME:-/usr}/bin/keytool"
+              command -v keytool >/dev/null 2>&1 && kt="$(command -v keytool)"
+              "$kt" -genkeypair -v -keystore "$ks" -storepass "$pass" -keypass "$pass" -alias rustcord -keyalg RSA -keysize 2048 -validity 3650 -dname "CN=Discord Rohie, OU=CI preview builds, O=RustCord fork, C=US" >> apk.log 2>&1
+          fi
+          export CARGO_APK_RELEASE_KEYSTORE="$ks"
+          export CARGO_APK_RELEASE_KEYSTORE_PASSWORD="$pass"
           echo "=== cargo apk build (exit $?)" >> apk.log
           cargo apk build -p rustcord --release >> apk.log 2>&1
           code=$?
