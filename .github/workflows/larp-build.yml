@@ -177,7 +177,28 @@ jobs:
           if-no-files-found: error
 
       - name: Test
-        run: cargo test --workspace
+        # bash with pipefail rather than the job's default shell: `| tee` would else
+        # leave the step's exit code coming from tee, and a step that cannot fail is
+        # worse than no step at all.
+        shell: bash
+        run: |
+          set -o pipefail
+          cargo test --workspace 2>&1 | tee test.log
+
+      # The same reason as everywhere else in this fork's builds: a failing test whose
+      # name is only in the Actions log cannot be read from where this is developed, so
+      # the log has to come back as annotations.
+      - name: Report the test failures
+        if: failure()
+        shell: bash
+        run: |
+          set +e
+          grep -aE "^(test .* \.\.\. (FAILED|ok))|^error(\[E[0-9]+\])?: |^thread .* panicked|^---- .* ----|^failures:|doctest failed|error: doctest" test.log \
+            | grep -avE "\.\.\. ok$" \
+            | head -40 \
+            | sed -e 's/%/%25/g' -e 's/\r//g' \
+            | while IFS= read -r line; do echo "::error::${line:0:400}"; done
+          tail -c 200 test.log
 
   # Put the installer where a link to it means something. An Actions artifact is
   # only reachable by someone signed into GitHub with access to this repository,
