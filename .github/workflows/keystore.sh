@@ -17,6 +17,9 @@ set -uo pipefail
 ks="${1:?keystore path}"
 envfile="${2:?env file}"
 mkdir -p "$(dirname "$ks")"
+# Absolute, because a keystore path is handed to tools that run from a directory of
+# their own (cargo-apk cds into target-android/release/apk before calling apksigner).
+case "$ks" in /*) ;; *) ks="$PWD/$ks" ;; esac
 
 if [ -n "${ANDROID_KEYSTORE_B64:-}" ]; then
     if printf '%s' "$ANDROID_KEYSTORE_B64" | base64 -d > "$ks" 2>/dev/null && [ -s "$ks" ]; then

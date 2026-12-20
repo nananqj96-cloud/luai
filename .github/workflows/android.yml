@@ -228,16 +228,18 @@ jobs:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
         run: |
           set +e
-          cargo install cargo-apk --locked > apk.log 2>&1
-          echo "=== cargo install cargo-apk: exit $?" >> apk.log
+          # cargo-apk is not run here any more, and it is worth recording why: twice it
+          # built an APK whose `lib/arm64-v8a/librustcord.so` entry was 0 bytes (the
+          # program is 25 MB) before panicking in cargo-subcommand's artifact reader, and
+          # an APK like that installs, shows nothing, and reports a green build. The
+          # library the compile step built is real, so package-apk.sh puts the APK
+          # together with the SDK's own aapt2/zipalign/apksigner instead. The
+          # `[package.metadata.android]` table in Cargo.toml still describes the same app
+          # for anyone who wants cargo-apk, and package-apk.sh reads it rather than
+          # repeating it.
           .github/workflows/keystore.sh .ci-keystore/rustcord.jks keystore.env
           [ -f keystore.env ] && . ./keystore.env
-          echo "=== cargo apk build" >> apk.log
-          CARGO_APK_RELEASE_KEYSTORE="${KS:-}" CARGO_APK_RELEASE_KEYSTORE_PASSWORD="${KSPASS:-}" cargo apk build -p rustcord --release >> apk.log 2>&1
-          echo "=== cargo apk build: exit $?" >> apk.log
-          find target-android -name '*.apk' -printf '%s %p\n' >> apk.log 2>/dev/null
-          find target-android -name 'librustcord.so' -printf '%s %p\n' >> apk.log 2>/dev/null
-          .github/workflows/package-apk.sh "$(find target-android -name '*.apk' -size +5M 2>/dev/null | head -1)"
+          .github/workflows/package-apk.sh
           rc=$?
           python3 - <<'PY'
           import re

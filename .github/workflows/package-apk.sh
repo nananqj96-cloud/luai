@@ -86,12 +86,27 @@ cp "$so" "$work/lib/arm64-v8a/librustcord.so"
 # library rather than a static one, so it has to travel in the APK.
 [ -n "$cxx" ] && cp "$cxx" "$work/lib/arm64-v8a/libc++_shared.so"
 
+# Anything a tool says has to come back as an annotation: this fork cannot read the
+# Actions log, and "aapt2 link failed" on its own has never told anyone why.
+report() {
+    [ -f "$1" ] || return 0
+    while IFS= read -r line; do
+        case "$line" in "") continue ;; esac
+        printf '::error::%s | %s\n' "$2" "${line:0:400}"
+    done < <(tail -n 8 "$1")
+}
+
 # The launcher icon, from the same folder cargo-apk would use (see [package.metadata
 # .android] in apps/rustcord/Cargo.toml). Without one a phone shows the default icon.
 resflags=()
 if [ -d "apps/rustcord/android/res" ]; then
     mkdir -p "$work" && cp -r apps/rustcord/android/res "$work/res"
-    "$aapt2" compile --dir "$work/res" -o "$work/res.zip" && resflags=(--R "$work/res.zip") || echo "::warning::aapt2 compile could not build the icon; shipping without one"
+    if ! "$aapt2" compile --dir "$work/res" -o "$work/res.zip" > "$work/aapt.log" 2>&1; then
+    echo "::warning::aapt2 compile failed for the icon; shipping without one"
+    report "$work/aapt.log" "aapt2 compile"
+else
+    resflags=(--R "$work/res.zip")
+fi
 fi
 
 cat > "$work/AndroidManifest.xml" <<XML
@@ -124,15 +139,26 @@ cat > "$work/AndroidManifest.xml" <<XML
 </manifest>
 XML
 
-"$aapt2" link -o "$work/base.apk" --manifest "$work/AndroidManifest.xml" -I "$platform" \
+echo "aapt2: $("$aapt2" version 2>&1 | head -1) (build-tools $(basename "$bt")), platform $platform"
+if ! "$aapt2" link -o "$work/base.apk" --manifest "$work/AndroidManifest.xml" -I "$platform" \
     --min-sdk-version "$min_sdk" --target-sdk-version "$target_sdk" \
-    "${resflags[@]}" --version-code "$code" --version-name "$version" || { echo "::error::aapt2 link failed"; exit 1; }
+    "${resflags[@]}" --version-code "$code" --version-name "$version" > "$work/link.log" 2>&1; then
+    echo "::error::aapt2 link failed"
+    report "$work/link.log" "aapt2 link"
+    # If the manifest is what it objects to, the only way to see that is to send it back.
+    while IFS= read -r line; do printf '::error::manifest | %s\n' "${line:0:200}"; done < <(grep -vE "^\s*$" "$work/AndroidManifest.xml" | head -12)
+    exit 1
+fi
 cp "$work/base.apk" "$work/app.apk"
 # -0: stored, not deflated. The loader mmaps a library out of the APK, which only works
 # when it is uncompressed and page-aligned (zipalign -p 4 below).
-( cd "$work" && zip -q -0 -r app.apk lib ) || { echo "::error::adding the libraries failed"; exit 1; }
-"$bt/zipalign" -f -p 4 "$work/app.apk" "$work/aligned.apk" || { echo "::error::zipalign failed"; exit 1; }
-"$bt/apksigner" sign --ks "$KS" --ks-pass "pass:$KSPASS" --ks-key-alias rustcord --key-pass "pass:$KSPASS" \
-    --min-sdk-version "$min_sdk" --out "$out" "$work/aligned.apk" || { echo "::error::apksigner failed"; exit 1; }
+( cd "$work" && zip -q -0 -r app.apk lib ) > "$work/zip.log" 2>&1 || { echo "::error::adding the libraries failed"; report "$work/zip.log" "zip"; exit 1; }
+"$bt/zipalign" -f -p 4 "$work/app.apk" "$work/aligned.apk" > "$work/align.log" 2>&1 || { echo "::error::zipalign failed"; report "$work/align.log" "zipalign"; exit 1; }
+if ! "$bt/apksigner" sign --ks "$KS" --ks-pass "pass:$KSPASS" --ks-key-alias rustcord --key-pass "pass:$KSPASS" \
+    --min-sdk-version "$min_sdk" --out "$out" "$work/aligned.apk" > "$work/sign.log" 2>&1; then
+    echo "::error::apksigner failed (keystore $KS)"
+    report "$work/sign.log" "apksigner"
+    exit 1
+fi
 "$bt/apksigner" verify --verbose "$out" > /dev/null 2>&1 && echo "$out verifies" || echo "::warning::$out did not verify with apksigner"
 echo "$out built by hand: $(stat -c %s "$out") bytes, versionCode $code ($version)"
