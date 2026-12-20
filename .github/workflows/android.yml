@@ -56,9 +56,13 @@ jobs:
           ndk="${ANDROID_NDK_HOME:-$(ls -d /usr/local/lib/android/sdk/ndk/* | sort -V | tail -1)}"
           echo "NDK: $ndk"
           tool="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin"
-          test -x "$tool/aarch64-linux-android21-clang"
+          test -x "$tool/aarch64-linux-android26-clang"
           mkdir -p .cargo
-          for abi in aarch64-linux-android:21 armv7-linux-androideabi:21 x86_64-linux-android:21; do
+          # API 26, not the NDK's default 21: cpal's Android host links the platform's
+          # own libaaudio, which the NDK only ships a stub for from API 26 up, so an
+          # api-21 link says "unable to find library -laaudio" and nothing else. 26 is
+          # also what the manifest sets as min_sdk_version, so the two agree.
+          for abi in aarch64-linux-android:26 armv7-linux-androideabi:26 x86_64-linux-android:26; do
             t="${abi%%:*}"; api="${abi##*:}"
             cc="$tool/${t}${api}-clang"
             [ "$t" = armv7-linux-androideabi ] && cc="$tool/armv7a-linux-androideabi${api}-clang"
@@ -163,6 +167,33 @@ jobs:
               tail = ''
           for l in [x for x in tail.splitlines() if x.strip()][-14:]:
               print("::error::stderr | " + l.strip()[:400].replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A"))
+          PY
+          # Who asked for the library that is missing: a `#[link]` attribute lives in
+          # the rlib's metadata, so the file that contains its name is the crate that
+          # asked for it. Together with the list of stubs the NDK really has, that is
+          # the whole of what a link failure needs answered.
+          python3 - <<'PY'
+          import glob, os, re
+          ndk = os.environ.get("ANDROID_NDK_HOME") or ""
+          sysroot = os.path.join(ndk, "toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android")
+          wanted = set()
+          for l in open('a.err', encoding='utf-8', errors='replace'):
+              wanted.update(re.findall(r"unable to find library -l([A-Za-z0-9_.+-]+)", l))
+          for lib in sorted(wanted)[:6]:
+              hits = set()
+              for f in glob.glob('target-android/aarch64-linux-android/release/deps/*.rlib'):
+                  try:
+                      blob = open(f, 'rb').read()
+                  except OSError:
+                      continue
+                  if lib.encode() in blob:
+                      n = os.path.basename(f)
+                      hits.add(re.split(r"[-.]", n[3:] if n.startswith('lib') else n)[0])
+                  if len(hits) >= 5:
+                      break
+              where = [a for a in ("21", "24", "26", "28", "29", "31", "33", "34") if os.path.exists(os.path.join(sysroot, a, "lib%s.so" % lib))]
+              print("::error::lib%s.so: asked for by %s; the NDK has a stub at api %s" % (
+                  lib, ", ".join(sorted(hits)) or "unknown", ", ".join(where) or "NONE"))
           PY
           ls -la target-android/aarch64-linux-android/release/librustcord.so 2>/dev/null || echo "no librustcord.so yet"
           exit $code
