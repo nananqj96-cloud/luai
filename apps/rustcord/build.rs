@@ -21,13 +21,14 @@ fn main() {
                 .replace("@VERSION@", &env("CARGO_PKG_VERSION"));
             let path = std::path::Path::new(&env("OUT_DIR")).join("rustcord.rc");
             if std::fs::write(&path, rc).is_ok() {
-                let _ = embed_resource::compile(&path, embed_resource::NONE);
-                // And into the test harnesses. The program's unit tests live in the
-                // library now (an Android APK has no executable to put them in), and
-                // `compile` gives the resource to the *binaries* only — which the tray
-                // tests notice, because the tray icon is read back out of the running
-                // program's own resources (`exe_icon`: resource 1).
-                let _ = embed_resource::compile_for_tests(&path, embed_resource::NONE);
+                // For every target of this package, not just the binaries: the program's
+                // unit tests live in the library now (an Android APK has no executable to
+                // put them in), and the tray tests read the icon back out of the running
+                // program's own resources (`exe_icon`: resource 1) — which a test harness
+                // built as a library target would not have had. `compile` links the
+                // resource into the binaries only, and calling it twice in one build
+                // script is not something embed_resource is built for.
+                let _ = embed_resource::compile_for_everything(&path, embed_resource::NONE);
             }
         }
     }

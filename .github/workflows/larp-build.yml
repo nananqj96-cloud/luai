@@ -64,6 +64,19 @@ jobs:
           python3 .github/workflows/report-errors.py check.json
           echo "--- last of stderr ---"
           tail -c 2000 check.err
+          # A build script's own failure leaves no rustc message at all, so nothing
+          # above would report it -- and exit 101 with no errors is exactly what that
+          # looks like from the outside.
+          python3 - <<'PY'
+          import re
+          try:
+              text = open('check.err', encoding='utf-8', errors='replace').read()
+          except OSError:
+              text = ''
+          lines = [l.strip() for l in text.splitlines() if l.strip()]
+          for l in lines[-12:]:
+              print("::error::stderr | " + l[:400].replace("%", "%25").replace("\r", ""))
+          PY
           exit $code
 
   # The deliverable, and the only place apps/setup's real code is compiled.
