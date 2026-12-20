@@ -208,16 +208,14 @@ jobs:
           exit $code
 
       - name: Package an APK
-        # Only reached if the library actually built. cargo-apk writes the
-        # AndroidManifest from apps/rustcord/Cargo.toml's [package.metadata.android],
-        # drops the .so into lib/arm64-v8a/ and signs a debug APK.
+        # cargo-apk writes the AndroidManifest from apps/rustcord/Cargo.toml's
+        # [package.metadata.android], drops the .so into lib/arm64-v8a/ and signs it.
         #
-        # Its output goes to a file and comes back as annotations, for the same reason
-        # the compile step's does: the Actions log is not readable from where this fork
-        # is developed, and "cargo-apk failed (exit 1)" on its own says nothing about
-        # the SDK, the manifest or the signing.
-        if: success()
-        shell: bash
+        # It is the preferred route, and it is not trusted on its own: a build has been
+        # seen to sign an APK whose librustcord.so was 1 KB (the program is 20 MB), and
+        # then panic while reading cargo's artifacts back. So the size of what went in is
+        # checked, and when it is wrong the APK is put together here with the SDK's own
+        # aapt2/zipalign/apksigner from the library the compile step built.
         env:
           # A release APK has to be signed by something. With the repository's own
           # signing key (two secrets) every build is signed by the same key, which is
@@ -227,32 +225,17 @@ jobs:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
         run: |
           set +e
-          echo "=== cargo install cargo-apk" > apk.log
-          cargo install cargo-apk --locked >> apk.log 2>&1
-          echo "=== signing key" >> apk.log
-          ks="$PWD/.ci-keystore/rustcord.jks"; pass="rustcord-ci-preview"
-          mkdir -p "$PWD/.ci-keystore"
-          if [ -n "${ANDROID_KEYSTORE_B64:-}" ]; then
-              echo "signing with the repository's key (ANDROID_KEYSTORE secret)" >> apk.log
-              printf '%s' "$ANDROID_KEYSTORE_B64" | base64 -d > "$ks" || echo "keystore decode failed" >> apk.log
-              pass="${ANDROID_KEYSTORE_PASSWORD:-rustcord-ci-preview}"
-          else
-              # On stdout, not in the log file: a workflow command only becomes an
-              # annotation that way, and the annotation is the half of this anyone can
-              # read after the fact.
-              echo "::warning::no ANDROID_KEYSTORE secret: this build generates a signing key, uses it once and throws it away, so an installed copy cannot be updated in place -- uninstall it first. Set ANDROID_KEYSTORE (base64 of a keystore) and ANDROID_KEYSTORE_PASSWORD for a stable signature."
-              kt="${JAVA_HOME:-/usr}/bin/keytool"
-              command -v keytool >/dev/null 2>&1 && kt="$(command -v keytool)"
-              "$kt" -genkeypair -v -keystore "$ks" -storepass "$pass" -keypass "$pass" -alias rustcord -keyalg RSA -keysize 2048 -validity 3650 -dname "CN=Discord Rohie, OU=CI preview builds, O=RustCord fork, C=US" >> apk.log 2>&1
-          fi
-          export CARGO_APK_RELEASE_KEYSTORE="$ks"
-          export CARGO_APK_RELEASE_KEYSTORE_PASSWORD="$pass"
-          echo "=== cargo apk build (exit $?)" >> apk.log
-          cargo apk build -p rustcord --release >> apk.log 2>&1
-          code=$?
-          set -e
-          echo "cargo apk build exit: $code"
-          find target-android -name '*.apk' -exec ls -la {} \; 2>/dev/null
+          cargo install cargo-apk --locked > apk.log 2>&1
+          echo "=== cargo install cargo-apk: exit $?" >> apk.log
+          .github/workflows/keystore.sh .ci-keystore/rustcord.jks keystore.env
+          [ -f keystore.env ] && . ./keystore.env
+          echo "=== cargo apk build" >> apk.log
+          CARGO_APK_RELEASE_KEYSTORE="${KS:-}" CARGO_APK_RELEASE_KEYSTORE_PASSWORD="${KSPASS:-}" cargo apk build -p rustcord --release >> apk.log 2>&1
+          echo "=== cargo apk build: exit $?" >> apk.log
+          find target-android -name '*.apk' -printf '%s %p\n' >> apk.log 2>/dev/null
+          find target-android -name 'librustcord.so' -printf '%s %p\n' >> apk.log 2>/dev/null
+          .github/workflows/package-apk.sh "$(find target-android -name '*.apk' -size +5M 2>/dev/null | head -1)"
+          rc=$?
           python3 - <<'PY'
           import re
           try:
@@ -260,35 +243,36 @@ jobs:
           except OSError:
               text = ''
           lines = [l.strip() for l in text.splitlines() if l.strip()]
-          picks = [l for l in lines if re.match(r"(?i)^(error|failed|caused by|cannot|unable|no such|openjdk|java)|panicked|error\[", l)]
-          for l in picks[:10]:
+          picks = [l for l in lines if re.match(r"(?i)^(error|failed|caused by|cannot|unable|no such|===)|panicked|error\[|^[0-9]+ ", l)]
+          for l in picks[:12]:
               print("::error::apk | " + l[:400].replace("%", "%25").replace("\r", ""))
-          # The end of the log, whatever its shape: a tool that dies with a message
-          # that does not start with "error" still leaves it here.
-          for l in lines[-12:]:
+          for l in lines[-10:]:
               print("::error::apk tail | " + l[:400].replace("%", "%25").replace("\r", ""))
           PY
-          if [ "$code" -ne 0 ]; then
-            echo "::error::cargo-apk failed (exit $code): the library built, the packaging did not"
-            exit $code
-          fi
-          ls -la target-android/aarch64-linux-android/release/librustcord.so
+          exit $rc
 
       - name: Publish the APK
-        # The same rolling release the site links for Windows. Debug-signed: it
-        # installs beside nothing else and it is not for Play, which is worth saying
-        # out loud rather than letting someone find it later (docs/android.md).
+        # The same rolling release the site links for Windows, so one page carries both,
+        # and `gh release upload --clobber` only touches the two files named here: the
+        # installer and the ad stay where they are.
+        #
+        # Debug-signed unless the repository has a signing key (see keystore.sh): it is a
+        # preview build, it has never been run on a phone by anyone here, and docs/android.md
+        # says so on the same page as the link.
         if: success()
+        shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          apk="$(find target-android -name '*.apk' | head -1)"
-          if [ -z "$apk" ]; then echo "::error::no APK to publish"; exit 1; fi
-          cp "$apk" DiscordRohie-android-arm64.apk
-          sha256sum DiscordRohie-android-arm64.apk | tee DiscordRohie-android-arm64.apk.sha256
-          gh release upload larp-windows-latest DiscordRohie-android-arm64.apk DiscordRohie-android-arm64.apk.sha256 --clobber
-          echo "url: https://github.com/$GITHUB_REPOSITORY/releases/download/larp-windows-latest/DiscordRohie-android-arm64.apk"
+          apk="DiscordRohie-android-arm64.apk"
+          test -s "$apk" || { echo "::error::$apk is missing: packaging said it succeeded"; exit 1; }
+          inner="$(unzip -l "$apk" | awk '/librustcord\.so$/ {print $1; exit}')"
+          echo "::notice::$apk: $(stat -c %s "$apk") bytes, library inside ${inner:-0} bytes"
+          if [ "${inner:-0}" -lt 5000000 ]; then echo "::error::$apk contains a ${inner:-0}-byte library"; exit 1; fi
+          sha256sum "$apk" > "$apk.sha256"
+          gh release upload larp-windows-latest "$apk" "$apk.sha256" --clobber
+          echo "::notice::https://github.com/$GITHUB_REPOSITORY/releases/download/larp-windows-latest/$apk"
 
       - uses: actions/upload-artifact@v7
         if: success()
@@ -297,4 +281,3 @@ jobs:
           path: |
             DiscordRohie-android-arm64.apk
             DiscordRohie-android-arm64.apk.sha256
-            target-android/aarch64-linux-android/release/librustcord.so
