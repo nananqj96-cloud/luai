@@ -21,6 +21,10 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: never
+  # Set here rather than inside a step so the cache below can see it: a cross build
+  # that starts from nothing takes ten minutes of dependencies before it reaches this
+  # crate, which is a long way to find out what the linker said.
+  CARGO_TARGET_DIR: target-android
 
 jobs:
   apk:
@@ -30,6 +34,12 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+
+      # The aarch64 artifacts only: a full build from nothing is mostly dependency
+      # compilation, and this job runs on pushes whose other build already paid for it.
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: android-aarch64
 
       - name: System libraries
         run: |
