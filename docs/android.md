@@ -132,3 +132,36 @@ page, no BoringSSL cross-build decision, no AAudio path for voice, and no touch 
 — the interface is drawn to Discord's desktop pixel measurements. There is also no
 device: nothing here has been run on a phone, so the most that can be claimed is that
 it builds and installs, and it is labelled as a preview build for that reason.
+
+## Trying it on a phone
+
+The APK is built for `arm64-v8a` only (recent Pixel / Samsung / Xiaomi phones; not an
+older 32-bit one), and it is debug-signed, so it is not a Play release and it will not
+install over a store build of anything. Either download it on the phone and allow "install
+unknown apps" once, or:
+
+```
+adb install DiscordRohie-android-arm64.apk
+adb logcat -s rustcord      # the log, since a phone has no console
+```
+
+Signing in is the part a phone cannot do the way a desktop does: Discord's login page is
+a webview, and on Android a webview belongs to the activity rather than to a window this
+app draws into. So the login screen asks for the token itself. To get one, log in to
+discord.com in a browser (it can be the phone's own, requested as the desktop site) and
+take it from there:
+
+* DevTools → **Application** (or Storage) → **Local Storage** → `https://discord.com` →
+  the value of the key `token`; or
+* DevTools → **Network** → any request to `/api/v9/…` → the `Authorization` header.
+
+Paste that into the box. It is a whole login: it is kept in this app's own folder on the
+phone (`/data/user/0/dev.rustcord.app/files/config/`, which no other app can read), and
+logging out of the account deletes it. A phone's clipboard tends to add a newline, which
+Discord reads as a broken token, so the box strips whitespace as it is typed.
+
+That token is the account, not a session tied to the device: anyone holding it can sign
+in as you until you change your password. Do not paste it anywhere else, and do not ask
+anyone for theirs. The same warning applies to the desktop app, which reads the token out
+of Discord's own login page — the point of this fork has never been a second way to sign
+in, and Discord's terms do not permit automating a user account with it either way.

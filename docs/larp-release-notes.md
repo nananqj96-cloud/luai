@@ -62,8 +62,9 @@ Not by a person clicking through it — by CI, on every push:
 attached here as `DiscordRohie-android-arm64.apk`:
 `.github/workflows/android.yml` cross-compiles for `aarch64-linux-android` with the
 runner's NDK and packages it with `cargo-apk`. Be clear about what that file is —
-debug-signed, never run on a device by anyone here, no saved login between restarts, no
-voice, and the desktop layout on a small screen. It is the port's first step made
+debug-signed, never run on a device by anyone here, no voice, and the desktop layout on a small screen. It signs in
+with a pasted token rather than Discord's page (the phone has no way to show that page),
+and it keeps that token in its own folder, so a restart does not ask again. It is the port's first step made
 visible, not a phone app: [docs/android.md](../blob/main/docs/android.md) says exactly
 what is done and what is missing.
 
