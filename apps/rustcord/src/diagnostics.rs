@@ -101,22 +101,16 @@ pub fn init() {
     });
     // (RustCord's own crates are let through at debug, for Settings → Voice & Video →
     // Debug logging; `set_debug` holds everything at info until that is switched on.)
-    let mut builder = env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info,rustcord=debug,discord=debug,voice=debug,rencord=debug,wgpu=warn,naga=warn"));
-    // The network libraries never log below info, whatever RUST_LOG says: at
-    // trace they write whole frames and requests, and the gateway's IDENTIFY
-    // and RESUME carry the login token.
-    for module in ["tungstenite", "tokio_tungstenite", "hyper", "hyper_util", "reqwest", "h2", "rustls", "wreq", "http2"] {
-        builder.filter_module(module, log::LevelFilter::Info);
+    #[cfg(target_os = "android")]
+    {
+        // Android already has a logger: `android_main` installs the logcat one, and a
+        // process may register exactly one. Its stderr goes nowhere anyway.
+        let _ = &file;
+        log::info!("logging to logcat, tag rustcord");
     }
-    // D-Bus on Linux (the keyring, accessibility) logs every socket read at info,
-    // raw bytes included, and the keyring's traffic carries the login: warnings only.
-    for module in ["zbus", "zvariant", "tracing"] {
-        builder.filter_module(module, log::LevelFilter::Warn);
-    }
-    builder
-        .target(env_logger::Target::Pipe(Box::new(Tee { file: file.map(Mutex::new) })))
-        .format_timestamp_millis()
-        .init();
+    #[cfg(not(target_os = "android"))]
+    init_env_logger(file);
+
     log::info!("RustCord {} starting (pid {})", env!("CARGO_PKG_VERSION"), std::process::id());
     if std::env::var_os("RUSTCORD_KEEP_OTHERS").is_some() {
         let folder = crate::paths::config_dir().and_then(|d| d.file_name().map(|n| n.to_string_lossy().into_owned()));
@@ -133,6 +127,29 @@ pub fn init() {
     #[cfg(windows)]
     windows_crash::install();
 }
+
+/// stderr plus `<config>/rustcord.log`, with the network libraries kept at info (see
+/// the notes in `init`). Not on Android, where logcat is the log.
+#[cfg(not(target_os = "android"))]
+fn init_env_logger(file: Option<std::fs::File>) {
+    let mut builder = env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info,rustcord=debug,discord=debug,voice=debug,rencord=debug,wgpu=warn,naga=warn"));
+    // The network libraries never log below info, whatever RUST_LOG says: at
+    // trace they write whole frames and requests, and the gateway's IDENTIFY
+    // and RESUME carry the login token.
+    for module in ["tungstenite", "tokio_tungstenite", "hyper", "hyper_util", "reqwest", "h2", "rustls", "wreq", "http2"] {
+        builder.filter_module(module, log::LevelFilter::Info);
+    }
+    // D-Bus on Linux (the keyring, accessibility) logs every socket read at info,
+    // raw bytes included, and the keyring's traffic carries the login: warnings only.
+    for module in ["zbus", "zvariant", "tracing"] {
+        builder.filter_module(module, log::LevelFilter::Warn);
+    }
+    builder
+        .target(env_logger::Target::Pipe(Box::new(Tee { file: file.map(Mutex::new) })))
+        .format_timestamp_millis()
+        .init();
+}
+
 
 #[cfg(windows)]
 mod windows_crash {

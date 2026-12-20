@@ -97,17 +97,38 @@ of it is `larp.rs` state plus egui drawing, and it would go to Android with the
 rest of the app. None of it is a reason an APK doesn't exist, and none of it was
 held back waiting for one.
 
-## What this repository does build
+## What has been done, and where it stands now
 
-The Windows installer, on every pull request, on GitHub's machines
-(`.github/workflows/windows.yml`) — built with `build-installer.cmd`, then
-checked for a self-contained C runtime and installed and removed silently as a
-test. Linux and macOS build the same way. That is the whole of what can be
-honestly called a build here; there is deliberately no Android workflow, because
-a job that cannot pass is noise rather than progress.
+`.github/workflows/android.yml` is the Android build: it points the NDK's
+`aarch64-linux-android` target at the crate, compiles it, packages an APK with
+`cargo-apk` and, when that succeeds, publishes it to the same rolling release as the
+Windows installer as `DiscordRohie-android-arm64.apk` (debug-signed: it will not
+install over a store build, and it is not a Play submission). It is
+`continue-on-error`, so a Windows or Linux build never waits on it, and every
+compiler error it hits is posted as a check annotation, because the Actions log is
+served from a host this fork is developed on without network access to.
 
-If an Android RustCord is actually wanted, the honest first step is the one
-nobody likes: get `eframe::run_native` up on a `cargo-apk` skeleton with a "hello
-RustCord" that connects over `crates/discord`, which is steps 1–2 and 4 above.
-That is where the difficulty is, and it is worth finding out before any of the
-interface work is repeated for a second platform.
+Step 1 of the list above is in the code:
+
+* `apps/rustcord/src/lib.rs` holds the program, and `src/main.rs` is a desktop `main`
+  that calls `rustcord::real_main()`. An APK carries no executable, so the library is
+  built as a `cdylib` and `android_main` is the entry the platform calls.
+* The activity handle is handed to eframe through `NativeOptions::event_loop_builder`
+  with winit's `with_android_app` — eframe 0.29 has the Android resume/suspend
+  handling but no entry point of its own, so without that hook the event loop cannot
+  be built at all.
+* `paths.rs` takes its two folders from the activity's own data directory (Android has
+  no `~/.config`, and `directories` knows nothing about Android), and the log goes to
+  logcat under the tag `rustcord`, since a phone's stderr is nowhere.
+* Out for Android, with a real answer rather than a panic: `arboard` (no backend there
+  — a phone's paste comes from the keyboard into the focused field, and copying a
+  picture says it is not available), `rfd` (already stood in by `filepick.rs`), and the
+  manifest asks for INTERNET, RECORD_AUDIO and the notification permission.
+
+What is still missing is the rest of the list, and it is not small: no credential
+store behind the saved login (`keyring` builds, but there is nothing on Android for it
+to talk to, so a token does not survive a restart), no webview for Discord's own login
+page, no BoringSSL cross-build decision, no AAudio path for voice, and no touch layout
+— the interface is drawn to Discord's desktop pixel measurements. There is also no
+device: nothing here has been run on a phone, so the most that can be claimed is that
+it builds and installs, and it is labelled as a preview build for that reason.

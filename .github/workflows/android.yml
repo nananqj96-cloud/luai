@@ -16,7 +16,8 @@ on:
     branches: [arena/d52e7c87-luai]
 
 permissions:
-  contents: read
+  # The APK is attached to the rolling release, next to the Windows installer.
+  contents: write
 
 env:
   CARGO_TERM_COLOR: never
@@ -130,15 +131,38 @@ jobs:
         # drops the .so into lib/arm64-v8a/ and signs a debug APK.
         if: success()
         run: |
-          set -euo pipefail
+          set +e
           cargo install cargo-apk --locked
-          cargo apk build -p rustcord --release -t aarch64-linux-android
-          find . -name '*.apk' -not -path './target-android/*'
+          cargo apk build -p rustcord --release
+          code=$?
+          set -e
+          if [ "$code" -ne 0 ]; then
+            echo "::error::cargo-apk failed (exit $code): the library built, the packaging did not"
+            exit $code
+          fi
+          find target-android -name '*.apk' -exec ls -la {} \;
+
+      - name: Publish the APK
+        # The same rolling release the site links for Windows. Debug-signed: it
+        # installs beside nothing else and it is not for Play, which is worth saying
+        # out loud rather than letting someone find it later (docs/android.md).
+        if: success()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          apk="$(find target-android -name '*.apk' | head -1)"
+          if [ -z "$apk" ]; then echo "::error::no APK to publish"; exit 1; fi
+          cp "$apk" DiscordRohie-android-arm64.apk
+          sha256sum DiscordRohie-android-arm64.apk | tee DiscordRohie-android-arm64.apk.sha256
+          gh release upload larp-windows-latest DiscordRohie-android-arm64.apk DiscordRohie-android-arm64.apk.sha256 --clobber
+          echo "url: https://github.com/$GITHUB_REPOSITORY/releases/download/larp-windows-latest/DiscordRohie-android-arm64.apk"
 
       - uses: actions/upload-artifact@v7
         if: success()
         with:
           name: RustCord-android-arm64
           path: |
-            **/*.apk
+            DiscordRohie-android-arm64.apk
+            DiscordRohie-android-arm64.apk.sha256
             target-android/aarch64-linux-android/release/librustcord.so

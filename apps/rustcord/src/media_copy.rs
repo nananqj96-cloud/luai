@@ -62,6 +62,14 @@ pub fn poll(ctx: &egui::Context) -> Vec<(String, bool)> {
 
 /// The picture (an animation's first frame) onto the clipboard, as pixels:
 /// what Discord's "Copy Image" leaves there.
+#[cfg(target_os = "android")]
+fn copy(_bytes: &[u8]) -> Result<(), String> {
+    // No clipboard backend for a picture on Android (arboard has none): say so,
+    // rather than pretending the copy happened.
+    Err("Copying a picture is not available on this platform yet".to_string())
+}
+
+#[cfg(not(target_os = "android"))]
 fn copy(bytes: &[u8]) -> Result<(), String> {
     let img = crate::net_images::decode_limited(bytes).map_err(|e| e.to_string())?.into_rgba8();
     let (width, height) = (img.width() as usize, img.height() as usize);

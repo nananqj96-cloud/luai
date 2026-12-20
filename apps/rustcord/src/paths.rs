@@ -13,6 +13,39 @@
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
+/// Android: a phone gives an app one folder it may write in, and the activity is
+/// the only way to find it — `directories` knows nothing about Android, so both
+/// folders would be None and the app would start with no settings, no log and no
+/// cache. `android_main` hands the data folder over before anything asks for one.
+#[cfg(target_os = "android")]
+pub mod android {
+    use std::path::PathBuf;
+    use std::sync::OnceLock;
+
+    static DATA: OnceLock<PathBuf> = OnceLock::new();
+
+    pub fn adopt(app: &android_activity::AndroidApp) {
+        if let Some(d) = app.internal_data_path() {
+            let _ = DATA.set(d);
+        }
+    }
+
+    fn base() -> Option<PathBuf> {
+        if cfg!(test) {
+            return None;
+        }
+        DATA.get().cloned()
+    }
+
+    pub fn config() -> Option<PathBuf> {
+        base().map(|d| d.join("config"))
+    }
+
+    pub fn cache() -> Option<PathBuf> {
+        base().map(|d| d.join("cache"))
+    }
+}
+
 fn project() -> Option<directories::ProjectDirs> {
     if cfg!(test) {
         return None;
@@ -26,7 +59,11 @@ fn project() -> Option<directories::ProjectDirs> {
 pub fn config_dir() -> Option<PathBuf> {
     static DIR: OnceLock<Option<PathBuf>> = OnceLock::new();
     DIR.get_or_init(|| {
+        #[cfg(target_os = "android")]
+        return android::config();
+        #[cfg(not(target_os = "android"))]
         let config = project()?.config_dir().to_path_buf();
+        #[cfg(not(target_os = "android"))]
         Some(if std::env::var_os("RUSTCORD_KEEP_OTHERS").is_some() { test_window_config(&config) } else { config })
     })
     .clone()
@@ -72,6 +109,9 @@ fn copy_settings(from: &Path, to: &Path) -> std::io::Result<()> {
 /// `%LOCALAPPDATA%\RustCord\RustCord\cache` on Windows, `~/.cache/rustcord`
 /// on Linux, `~/Library/Caches/dev.RustCord.RustCord` on macOS.
 pub fn cache_dir() -> Option<PathBuf> {
+    #[cfg(target_os = "android")]
+    return android::cache();
+    #[cfg(not(target_os = "android"))]
     project().map(|d| d.cache_dir().to_path_buf())
 }
 

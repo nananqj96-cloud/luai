@@ -58,9 +58,14 @@ Not by a person clicking through it — by CI, on every push:
 | **silent install, then uninstall** | the files appear, and *Installed apps* is clean afterwards |
 | `cargo test --locked --workspace` | passes |
 
-**There is no Android build**, and there was never one to keep: RustCord is Windows, Linux and
-macOS. [docs/android.md](../blob/main/docs/android.md) lists what a port would need, and
-`.github/workflows/android-probe.yml` measures it rather than guessing.
+**An Android build is now attempted on every push**, and when it gets through it is
+attached here as `DiscordRohie-android-arm64.apk`:
+`.github/workflows/android.yml` cross-compiles for `aarch64-linux-android` with the
+runner's NDK and packages it with `cargo-apk`. Be clear about what that file is —
+debug-signed, never run on a device by anyone here, no saved login between restarts, no
+voice, and the desktop layout on a small screen. It is the port's first step made
+visible, not a phone app: [docs/android.md](../blob/main/docs/android.md) says exactly
+what is done and what is missing.
 
 ## Licence
 

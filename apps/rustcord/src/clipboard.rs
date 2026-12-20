@@ -17,7 +17,23 @@ pub enum Clip {
 
 /// The clipboard's contents, files and pictures first (Discord uploads
 /// those rather than pasting any text that came with them).
+///
+/// Android has no arboard backend, and a phone's paste arrives through the
+/// keyboard anyway (the IME sends it as text into the focused field), so there is
+/// nothing to read from out there: text is handled by egui, and a picture or a
+/// file simply is not offered.
+#[cfg(target_os = "android")]
 pub fn read() -> Option<Clip> {
+    None
+}
+
+#[cfg(not(target_os = "android"))]
+pub fn read() -> Option<Clip> {
+    read_os()
+}
+
+#[cfg(not(target_os = "android"))]
+fn read_os() -> Option<Clip> {
     let mut cb = arboard::Clipboard::new().ok()?;
     if let Ok(files) = cb.get().file_list() {
         if !files.is_empty() {
