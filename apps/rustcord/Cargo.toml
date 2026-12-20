@@ -181,6 +181,12 @@ windows-core = "0.58"
 
 # What cargo-apk writes the AndroidManifest from (see .github/workflows/android.yml).
 [package.metadata.android]
+# The launcher icon: apps/rustcord/android/res/mipmap/ic_launcher.png, compiled in by
+# cargo-apk (`resources`) and by package-apk.sh, so both routes ship the same one. A
+# phone with no icon in the APK gets the system's default green android, which is a
+# strange thing to hand someone looking for Discord Rohie in their app drawer.
+resources = "android/res"
+icon = "@mipmap/ic_launcher"
 package = "dev.rustcord.app"
 label = "RustCord"
 build_targets = ["aarch64-linux-android"]

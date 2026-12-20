@@ -86,6 +86,14 @@ cp "$so" "$work/lib/arm64-v8a/librustcord.so"
 # library rather than a static one, so it has to travel in the APK.
 [ -n "$cxx" ] && cp "$cxx" "$work/lib/arm64-v8a/libc++_shared.so"
 
+# The launcher icon, from the same folder cargo-apk would use (see [package.metadata
+# .android] in apps/rustcord/Cargo.toml). Without one a phone shows the default icon.
+resflags=()
+if [ -d "apps/rustcord/android/res" ]; then
+    mkdir -p "$work" && cp -r apps/rustcord/android/res "$work/res"
+    "$aapt2" compile --dir "$work/res" -o "$work/res.zip" && resflags=(--R "$work/res.zip") || echo "::warning::aapt2 compile could not build the icon; shipping without one"
+fi
+
 cat > "$work/AndroidManifest.xml" <<XML
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Written by .github/workflows/package-apk.sh; [package.metadata.android] in
@@ -99,7 +107,7 @@ cat > "$work/AndroidManifest.xml" <<XML
     <uses-permission android:name="android.permission.RECORD_AUDIO"/>
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/>
     <supports-screens android:anyDensity="true" android:largeScreens="true" android:xlargeScreens="true"/>
-    <application android:label="$label" android:hasCode="false" android:allowBackup="false"
+    <application android:label="$label" android:icon="@mipmap/ic_launcher" android:hasCode="false" android:allowBackup="false"
         android:extractNativeLibs="false">
         <activity android:name="android.app.NativeActivity" android:label="$label"
             android:exported="true" android:launchMode="singleTask"
@@ -118,7 +126,7 @@ XML
 
 "$aapt2" link -o "$work/base.apk" --manifest "$work/AndroidManifest.xml" -I "$platform" \
     --min-sdk-version "$min_sdk" --target-sdk-version "$target_sdk" \
-    --version-code "$code" --version-name "$version" || { echo "::error::aapt2 link failed"; exit 1; }
+    "${resflags[@]}" --version-code "$code" --version-name "$version" || { echo "::error::aapt2 link failed"; exit 1; }
 cp "$work/base.apk" "$work/app.apk"
 # -0: stored, not deflated. The loader mmaps a library out of the APK, which only works
 # when it is uncompressed and page-aligned (zipalign -p 4 below).
