@@ -23,7 +23,7 @@ if [ -n "${ANDROID_KEYSTORE_B64:-}" ]; then
         echo "::notice::signing with the repository's key (ANDROID_KEYSTORE)"
         KS="$ks"
         KSPASS="${ANDROID_KEYSTORE_PASSWORD:-android}"
-        printf 'KS=%s\nKSPASS=%s\n' "\"$KS\"" "\"$KSPASS\"" > "$envfile"
+        printf 'export KS=%s\nexport KSPASS=%s\n' "\"$KS\"" "\"$KSPASS\"" > "$envfile"
         exit 0
     fi
     echo "::warning::ANDROID_KEYSTORE is set but did not decode to a file; falling back to a generated key"
@@ -44,5 +44,7 @@ if [ ! -s "$ks" ]; then
     exit 1
 fi
 echo "::warning::no ANDROID_KEYSTORE secret: this build generated a signing key, and the runner throws it away, so a phone has to uninstall the previous APK before it will take this one. Set ANDROID_KEYSTORE and ANDROID_KEYSTORE_PASSWORD for a signature that stays the same between builds."
-printf 'KS=%s\nKSPASS=%s\n' "\"$ks\"" "\"$pass\"" > "$envfile"
+# `export`, so that sourcing this reaches the scripts the step runs afterwards: a plain
+# assignment would stay in the step's shell and `package-apk.sh` would find no keystore.
+printf 'export KS=%s\nexport KSPASS=%s\n' "\"$ks\"" "\"$pass\"" > "$envfile"
 echo "keystore ready: $ks"

@@ -175,7 +175,10 @@ jobs:
           except OSError:
               tail = ''
           for l in [x for x in tail.splitlines() if x.strip()][-14:]:
-              print("::error::stderr | " + l.strip()[:400].replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A"))
+              # A notice, not an error: this runs whether or not the build failed, and an
+              # annotation that looks like a failure on a green step teaches people to
+              # ignore the ones that matter.
+              print("::notice::stderr | " + l.strip()[:400].replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A"))
           PY
           # Who asked for the library that is missing: a `#[link]` attribute lives in
           # the rlib's metadata, so the file that contains its name is the crate that
@@ -243,7 +246,7 @@ jobs:
           except OSError:
               text = ''
           lines = [l.strip() for l in text.splitlines() if l.strip()]
-          picks = [l for l in lines if re.match(r"(?i)^(error|failed|caused by|cannot|unable|no such|===)|panicked|error\[|^[0-9]+ ", l)]
+          picks = [l for l in lines if re.match(r"(?i)^(error|failed|caused by|cannot|unable|no such|===)|panicked|error\[", l)]
           for l in picks[:12]:
               print("::error::apk | " + l[:400].replace("%", "%25").replace("\r", ""))
           for l in lines[-10:]:
