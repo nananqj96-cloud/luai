@@ -100,13 +100,26 @@ held back waiting for one.
 ## What has been done, and where it stands now
 
 `.github/workflows/android.yml` is the Android build: it points the NDK's
-`aarch64-linux-android` target at the crate, compiles it, packages an APK with
-`cargo-apk` and, when that succeeds, publishes it to the same rolling release as the
-Windows installer as `DiscordRohie-android-arm64.apk` (debug-signed: it will not
-install over a store build, and it is not a Play submission). It is
-`continue-on-error`, so a Windows or Linux build never waits on it, and every
-compiler error it hits is posted as a check annotation, because the Actions log is
-served from a host this fork is developed on without network access to.
+`aarch64-linux-android` target at the crate, compiles the library, packages an APK and
+publishes it to the same rolling release as the Windows installer, as
+`DiscordRohie-android-arm64.apk` with a `.sha256` beside it. It is `continue-on-error`, so a
+Windows build never waits on it, and every compiler, linker and packager error it hits is
+posted as a check annotation, because the Actions log is served from a host this fork is
+developed on without network access to.
+
+The APK is assembled by `.github/workflows/package-apk.sh` with the SDK's own
+`aapt2`/`zipalign`/`apksigner`, not by `cargo-apk`: twice, cargo-apk wrote an APK whose
+`lib/arm64-v8a/librustcord.so` was 0 bytes with a 25 MB program, and reported a green build
+doing it. `[package.metadata.android]` in `Cargo.toml` still describes the app (package,
+label, permissions, SDK versions) and `package-apk.sh` reads it from there rather than
+repeating it, so the two routes cannot drift far. The step measures the library inside the
+file it is about to publish and refuses to publish an APK that does not contain the program.
+
+**Signing.** Without the `ANDROID_KEYSTORE` and `ANDROID_KEYSTORE_PASSWORD` repository
+secrets the build generates a keystore inside the runner, signs with it and loses it, so a
+newer APK cannot be installed over an older one — uninstall first. Set those two secrets to
+a base64 keystore (with key alias `rustcord`) and the signature becomes stable, which is
+what an app people keep installed needs.
 
 Step 1 of the list above is in the code:
 
@@ -144,6 +157,11 @@ unknown apps" once, or:
 adb install DiscordRohie-android-arm64.apk
 adb logcat -s rustcord      # the log, since a phone has no console
 ```
+
+A build after the one you already have needs `-r`, or an uninstall first: unless the
+repository has a signing key of its own, every APK is signed by a different throwaway key,
+and Android refuses to update across signatures (`adb install -r -d`, or
+`adb uninstall dev.rustcord.app`).
 
 Signing in is the part a phone cannot do the way a desktop does: Discord's login page is
 a webview, and on Android a webview belongs to the activity rather than to a window this

@@ -58,13 +58,19 @@ Not by a person clicking through it — by CI, on every push:
 | **silent install, then uninstall** | the files appear, and *Installed apps* is clean afterwards |
 | `cargo test --locked --workspace` | passes |
 
-**An Android build is now attempted on every push**, and when it gets through it is
-attached here as `DiscordRohie-android-arm64.apk`:
-`.github/workflows/android.yml` cross-compiles for `aarch64-linux-android` with the
-runner's NDK and packages it with `cargo-apk`. Be clear about what that file is —
-debug-signed, never run on a device by anyone here, no voice, and the desktop layout on a small screen. It signs in
-with a pasted token rather than Discord's page (the phone has no way to show that page),
-and it keeps that token in its own folder, so a restart does not ask again. It is the port's first step made
+**There is an Android build, and it is attached here**: `DiscordRohie-android-arm64.apk`
+(~49 MB, `arm64-v8a`, minSdk 26) with its `.sha256`, rebuilt and re-uploaded on every push
+by `.github/workflows/android.yml` — cross-compiled for `aarch64-linux-android` with the
+runner's NDK, then packaged with the SDK's own aapt2/zipalign/apksigner.
+
+What it is not: a port. It has never been run on a phone by anyone here, it draws the
+desktop layout at desktop sizes, it has no voice, and it signs in with a pasted token rather
+than Discord's page (a phone cannot show that page from inside this app) — the token is kept
+in the app's own folder, so a restart does not ask again. It is also signed with a key the
+build throws away unless the repository is given `ANDROID_KEYSTORE` and
+`ANDROID_KEYSTORE_PASSWORD`, so **uninstall the old APK before installing a newer one**, or
+the install will be refused. [docs/android.md](https://github.com/nananqj96-cloud/luai/blob/main/docs/android.md) says
+what is done, what is missing, and how to read the log on a phone. It is the port's first step made
 visible, not a phone app: [docs/android.md](../blob/main/docs/android.md) says exactly
 what is done and what is missing.
 

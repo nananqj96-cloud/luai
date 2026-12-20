@@ -142,8 +142,11 @@ Windows installer.
 ## Building it
 
 RustCord's own instructions still apply (see the README's Quick Start), for
-Windows, Linux and macOS. This fork adds **no** Android support: see
-[`android.md`](android.md) for why that isn't a build flag.
+Windows, Linux and macOS. For Android the fork has `.github/workflows/android.yml`,
+which cross-compiles the crate for `aarch64-linux-android` with the runner's NDK and
+publishes an APK — locally it is `cargo build -p rustcord --lib --target
+aarch64-linux-android` after pointing that target at an NDK, and
+[`android.md`](android.md) says what an APK does and does not give you yet.
 
 ## License
 

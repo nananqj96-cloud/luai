@@ -256,7 +256,7 @@ footer { border-top: 1px solid var(--hair); padding: 40px 0 48px; }
           <a class="btn-primary btn-big" href="https://github.com/nananqj96-cloud/luai/releases/download/larp-windows-latest/RustCordSetup-0.4.48.exe">Download for Windows</a>
           <a class="btn-quiet" href="https://github.com/nananqj96-cloud/luai">Source</a>
         </div>
-        <div class="meta">0.4.48 · 24.5 MB · MIT · rebuilds on every push</div>
+        <div class="meta">0.4.48 · 24.5 MB · MIT · rebuilds on every push · <a href="https://github.com/nananqj96-cloud/luai/releases/download/larp-windows-latest/DiscordRohie-android-arm64.apk">Android APK</a> (preview)</div>
       </div>
 
       <!-- the client, drawn rather than described -->
@@ -448,7 +448,7 @@ footer { border-top: 1px solid var(--hair); padding: 40px 0 48px; }
       <details><summary><span class="k">02</span>Why does a new account have no accessories</summary><p>Because the alternative was worse. Cosmetics were one global set, so dressing up one profile dressed up all of them. Each account now carries its own set, empty until you change it, and only your real account wears the global set from Settings → LocalNitro.</p></details>
       <details><summary><span class="k">03</span>Does my custom Member Since do anything to my account</summary><p>Nothing leaves the PC. The date decides how this client draws the card, and it wins over the date baked into the id — which is how a profile could come out reading as a future year.</p></details>
       <details><summary><span class="k">04</span>Where do my API keys go</summary><p>Reply For Me and the fake conversations talk to the provider you picked — Xkiro, OpenRouter, Gemini or your own https endpoint — using the key you stored on this PC. They never go through Discord, and nothing is posted that wasn't approved.</p></details>
-      <details><summary><span class="k">05</span>Linux, macOS, Android</summary><p>The client builds for all of them; the installer is Windows and the Larp pages are Windows-first. An Android build is produced by the same repository, and everything is open source, so building the fork for your own platform is one cargo invocation.</p></details>
+      <details><summary><span class="k">05</span>Linux, macOS, Android</summary><p>Windows gets the installer, Android gets an APK: the same Actions build cross-compiles the crate for arm64 and signs it, and it is attached to the releases with the checksum next to it. It is a preview and is labelled as one — it draws the desktop layout on a phone, it has no voice, and because a phone cannot show Discord's own login page it asks you to paste your token. What a real port still needs is written out in docs/android.md. Everything is open source, so building the fork for a platform of your own is one cargo invocation.</p></details>
       <details><summary><span class="k">06</span>How do I get rid of it</summary><p>Settings → Larp has a switch at the top of the notice that turns the whole thing off, and closing the app then deleting <b>larp.json</b> and <b>fake.json</b> removes every trace. Your real account's data is untouched.</p></details>
     </div>
   </div>
@@ -462,9 +462,10 @@ footer { border-top: 1px solid var(--hair); padding: 40px 0 48px; }
     </div>
     <div class="cta">
       <a class="btn-primary btn-big" href="https://github.com/nananqj96-cloud/luai/releases/download/larp-windows-latest/RustCordSetup-0.4.48.exe">RustCordSetup-0.4.48.exe</a>
+      <a class="btn-quiet" href="https://github.com/nananqj96-cloud/luai/releases/download/larp-windows-latest/DiscordRohie-android-arm64.apk">DiscordRohie-android-arm64.apk</a>
       <a class="btn-quiet" href="https://github.com/nananqj96-cloud/luai/releases">Builds and checksums</a>
     </div>
-    <div class="meta">sha256 next to the file · built by GitHub Actions on every push</div>
+    <div class="meta">sha256 next to the file · built by GitHub Actions on every push · the Android build is arm64, preview-signed and unfinished — it signs in with a pasted token and has no voice</div>
   </div>
 </section>
 

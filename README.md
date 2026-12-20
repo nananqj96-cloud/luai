@@ -50,9 +50,11 @@ feature, what a client can and cannot do about it.
 | **LocalNitro** | one switch per Nitro feature, opening RustCord's gates. |
 | **Account Larp** | accounts that aren't logins, in Discord's Switch Accounts list. |
 
-There is **no Android build**, and there wasn't one to keep: RustCord is Windows, Linux and
-macOS, and an APK means porting it. [docs/android.md](docs/android.md) is the concrete list of
-what blocks it.
+**Android: an APK is built and published** (`.github/workflows/android.yml`, arm64, attached to
+the releases as `DiscordRohie-android-arm64.apk`), and it is a preview rather than a port: the
+crate cross-compiles and packages, but the interface is still the desktop's, voice does not work,
+and a phone has no Discord login page to show, so it signs in with a pasted token.
+[docs/android.md](docs/android.md) says what is done and what is missing.
 
 Upstream RustCord's history, its PolyForm Noncommercial License 1.0.0 and its required notice
 (*Copyright (c) 2026 VRonGitHub*) are all kept.

@@ -176,4 +176,13 @@ if ! "$bt/apksigner" sign --ks "$KS" --ks-pass "pass:$KSPASS" --ks-key-alias rus
     exit 1
 fi
 "$bt/apksigner" verify --verbose "$out" > /dev/null 2>&1 && echo "$out verifies" || echo "::warning::$out did not verify with apksigner"
+
+# What a phone will actually load, said out loud: NativeActivity dlopen()s the library by
+# name at start-up and the whole app dies if a NEEDED entry is missing. The runner has
+# llvm-readelf from the NDK, so the answer is cheap to print and impossible to guess.
+echo "=== $out contents"
+unzip -l "$out" | tail -n +2 | head -20
+"${bt%/*}"/llvm/bin/llvm-readelf -d "$src" 2>/dev/null | grep -i "NEEDED" | sed 's/^/needed: /' | head -20
+while IFS= read -r line; do printf '::notice::inside | %s\n' "${line:0:200}"; done < <(unzip -l "$out" | awk 'NR>3 && $4 ~ /\.(so|png|arsc|xml)$/ {print $1" "$4}')
+while IFS= read -r line; do printf '::notice::%s\n' "${line:0:200}"; done < <("${bt%/*}"/llvm/bin/llvm-readelf -d "$src" 2>/dev/null | grep -i NEEDED | head -12)
 echo "$out built by hand: $(stat -c %s "$out") bytes, versionCode $code ($version)"
