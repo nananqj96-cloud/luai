@@ -40,6 +40,10 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: android-aarch64
+          # Save even when the job ends in failure: this build's whole purpose for now
+          # is to get one step further each time, and the step that fails is always after
+          # hundreds of crates have already been compiled.
+          save-if: always()
 
       - name: System libraries
         run: |
