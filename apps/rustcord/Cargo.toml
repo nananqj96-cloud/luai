@@ -109,6 +109,10 @@ android-activity = { version = "0.6", features = ["native-activity"] }
 # activity handle is handed to it through `NativeOptions::event_loop_builder` (see
 # `src/lib.rs`) — which needs winit's Android extension trait in scope here.
 winit = { version = "0.30", default-features = false, features = ["android-native-activity"] }
+# Every non-Windows platform maps the video frames' memory with mmap (`video.rs`), and
+# Android is one of them; so is `madvise`/`sysconf` in the same file. Dropping this
+# "because malloc_trim is linux-gnu only" was what the aarch64 build then died on.
+libc = "0.2"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 # The notification-area icon (StatusNotifierItem over D-Bus). Pure Rust: no
