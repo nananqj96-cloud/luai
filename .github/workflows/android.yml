@@ -234,9 +234,14 @@ jobs:
               text = open('apk.log', encoding='utf-8', errors='replace').read()
           except OSError:
               text = ''
-          picks = [l.strip() for l in text.splitlines() if re.match(r"(?i)^\s*(error|warning: unused|failed|caused by|thread '\S+' panicked|no such file|not found|cannot|unable)", l.strip())]
-          for l in (picks or [x.strip() for x in text.strip().splitlines() if x.strip()])[-14:]:
+          lines = [l.strip() for l in text.splitlines() if l.strip()]
+          picks = [l for l in lines if re.match(r"(?i)^(error|failed|caused by|cannot|unable|no such|openjdk|java)|panicked|error\[", l)]
+          for l in picks[:10]:
               print("::error::apk | " + l[:400].replace("%", "%25").replace("\r", ""))
+          # The end of the log, whatever its shape: a tool that dies with a message
+          # that does not start with "error" still leaves it here.
+          for l in lines[-12:]:
+              print("::error::apk tail | " + l[:400].replace("%", "%25").replace("\r", ""))
           PY
           if [ "$code" -ne 0 ]; then
             echo "::error::cargo-apk failed (exit $code): the library built, the packaging did not"
