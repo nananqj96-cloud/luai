@@ -103,10 +103,10 @@ pub fn init() {
     // Debug logging; `set_debug` holds everything at info until that is switched on.)
     #[cfg(target_os = "android")]
     {
-        // Android already has a logger: `android_main` installs the logcat one, and a
-        // process may register exactly one. Its stderr goes nowhere anyway.
+        // A phone has no stderr anyone reads and no folder from `directories`, so
+        // logcat is the log, and nothing else is installed (a process gets one).
         let _ = &file;
-        log::info!("logging to logcat, tag rustcord");
+        init_logcat();
     }
     #[cfg(not(target_os = "android"))]
     init_env_logger(file);
@@ -126,6 +126,47 @@ pub fn init() {
 
     #[cfg(windows)]
     windows_crash::install();
+}
+
+/// logcat is Android's log. The NDK always ships `liblog`, so this is the whole of
+/// it: an extern call and a `log::Log`, with no crate added to the lock for it.
+/// Read it with `adb logcat -s rustcord`.
+#[cfg(target_os = "android")]
+fn init_logcat() {
+    use std::ffi::CString;
+
+    #[link(name = "log")]
+    extern "C" {
+        fn __android_log_write(prio: i32, tag: *const i8, msg: *const i8) -> i32;
+    }
+
+    const TAG: &[u8] = b"rustcord\0";
+
+    struct Logcat;
+
+    impl log::Log for Logcat {
+        fn enabled(&self, _: &log::Metadata) -> bool {
+            true
+        }
+        fn log(&self, r: &log::Record) {
+            // logcat's own priorities: 2 verbose, 4 info, 5 warn, 6 error.
+            let prio = match r.level() {
+                log::Level::Error => 6,
+                log::Level::Warn => 5,
+                log::Level::Info => 4,
+                _ => 2,
+            };
+            let line = CString::new(format!("{}: {}", r.target(), r.args()).replace('\0', " ")).unwrap_or_default();
+            // SAFETY: both strings are NUL-terminated and the call only reads them.
+            unsafe { __android_log_write(prio, TAG.as_ptr() as *const i8, line.as_ptr()) };
+        }
+        fn flush(&self) {}
+    }
+
+    // Already set (a second activity in the same process): keep the first logger.
+    if log::set_boxed_logger(Box::new(Logcat)).is_ok() {
+        log::set_max_level(log::LevelFilter::Info);
+    }
 }
 
 /// stderr plus `<config>/rustcord.log`, with the network libraries kept at info (see

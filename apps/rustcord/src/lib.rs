@@ -171,6 +171,9 @@ pub fn real_main() -> eframe::Result<()> {
 /// of its own. Everything above is the shared program; this is the part that knows
 /// about the activity, the folders it is allowed to write in, and that logcat is the
 /// only log on a phone.
+///
+/// Built by `.github/workflows/android.yml` with `cargo-apk`, which writes the
+/// manifest from `[package.metadata.android]` in `Cargo.toml`.
 #[cfg(target_os = "android")]
 mod android {
     use android_activity::AndroidApp;
@@ -216,16 +219,18 @@ mod android {
         APP.get().map(|a| (a.display_metrics().density as f32) / 160.0_f32).unwrap_or(1.0)
     }
 
+    /// The entry the platform's `NativeActivity` looks for, on a thread of the
+    /// activity's own. `real_main` installs the logcat logger through
+    /// `diagnostics::init` (see `paths::android::adopt` for the folders), so nothing
+    /// is logged here before it runs; the exit line is the first thing that can be.
     #[no_mangle]
     pub extern "C" fn android_main(app: AndroidApp) {
-        // `adb logcat -s rustcord` is where a phone's log is read.
-        android_logger::init_once(android_logger::Config::default().with_min_level(log::Level::Info).with_tag("rustcord"));
         let _ = APP.set(app.clone());
         crate::paths::android::adopt(&app);
-        log::info!("Discord Rohie {} starting on Android", env!("CARGO_PKG_VERSION"));
         let _keep = BUSY.lock();
         if let Err(e) = real_main() {
             log::error!("the window ended: {e}");
         }
+        log::info!("Discord Rohie {} left the window", env!("CARGO_PKG_VERSION"));
     }
 }
