@@ -4302,6 +4302,11 @@ impl RustCord {
             self.retire_login_view();
             self.login_handed_at = Some(Instant::now());
             self.login_with_token(token);
+        } else if v.failed() {
+            // (After the login: one that came before the page went still counts.)
+            self.retire_login_view();
+            self.login.open_error = Some(crate::i18n::tr("WebView2, which shows Discord's login page, stopped working.").to_string());
+            self.ctx.request_repaint();
         } else {
             v.deliver_answers();
         }

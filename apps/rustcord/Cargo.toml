@@ -178,6 +178,9 @@ windows = { version = "0.58", features = [
 # COM objects of RustCord's own (`#[implement]`: a video's bytes lent to
 # Media Foundation, src/video.rs), at the version `windows` uses.
 windows-core = "0.58"
+# The login page's WebView2 events (a process that stopped, a page that
+# didn't load), at the version wry uses.
+webview2-com = "=0.39.1"
 
 # What cargo-apk writes the AndroidManifest from (see .github/workflows/android.yml).
 [package.metadata.android]

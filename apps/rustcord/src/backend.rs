@@ -789,6 +789,8 @@ async fn end_session(http: Http, done: Option<std::sync::mpsc::Sender<()>>) {
 
 async fn run(mut rx: UnboundedReceiver<Command>, base: Emitter) {
     load_client_identity();
+    #[cfg(windows)]
+    tokio::task::spawn_blocking(crate::login_view::remove_old_data);
     // Dev aids: RUSTCORD_CAPABILITIES=<number|none> picks what IDENTIFY sends;
     // RUSTCORD_DUMP_SHAPES=<folder> records the shape of gateway events there.
     if let Ok(c) = crate::diagnostics::dev_var("RUSTCORD_CAPABILITIES") {
